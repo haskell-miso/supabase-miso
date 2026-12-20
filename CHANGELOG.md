@@ -22,8 +22,9 @@ Auth (#18):
 
 * `authStateSub`, the auth state as a `Sub` (`createSub`): the event and
   the session at every change, from `InitialSession` on; the listener goes
-  when the component unmounts.  `onAuthStateChange` is the same as an
-  effect.
+  when the component unmounts (it is added at once, with no await, so a
+  component that unmounts as it mounts leaves none).  `onAuthStateChange`
+  is the same as an effect.
 * Magic links and one-time passwords: `signInWithOtp` (an email or a
   phone) and `verifyOtp` (an email's or an SMS's code, or a link's token
   hash); `resend`.
@@ -95,7 +96,9 @@ Fixes, checked against supabase-js 2.117.3:
 * Every call reports back: the success callback gets the data also when it
   is null (insert or upsert without `.select()`, update, delete, signOut),
   and the error callback gets the error's message, also when the request
-  fails (a rejected promise) or the call throws.
+  fails (a rejected promise) or the call throws, and when the glue is not
+  loaded (a JS exception would stop the MicroHs runtime, so the glue
+  answers its errors, and is not called when it is missing).
 * `onAuthStateChange` and `getPublicUrl` no longer throw (their results are
   not promises).  The auth listener gets the event and the session, and the
   subscription's `unsubscribe` works.
