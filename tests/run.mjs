@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, normalize } from "node:path";
+import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -61,7 +61,7 @@ const server = createServer(async (req, res) => {
   let path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   if (path.endsWith("/")) path += "index.html";
   const file = normalize(join(publicDir, path));
-  if (!file.startsWith(publicDir)) {
+  if (!file.startsWith(publicDir + sep)) {
     res.writeHead(403).end();
     return;
   }
