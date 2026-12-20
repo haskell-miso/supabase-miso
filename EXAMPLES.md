@@ -13,12 +13,12 @@ This document provides examples of how to use the database and authentication fu
 
 ### Database
 
-- [Update Function](#update-function)
-- [Upsert Function](#upsert-function)
-- [Delete Function](#delete-function)
+- [Select](#select)
+- [Insert, update, upsert and delete](#insert-update-upsert-and-delete)
 - [Filters](#filters)
-- [Filter Builder Functions](#filter-builder-functions)
-- [Select with Filters](#select-with-filters)
+- [Counts](#counts)
+- [Postgres functions](#postgres-functions)
+- [Errors](#errors)
 
 ---
 
@@ -266,479 +266,145 @@ initialModel = Model
 
 ---
 
-## Database Functions
+## Database
 
-## Update Function
-
-The `update` function allows you to modify existing rows in a table. It requires filters to target specific rows.
-
-### Basic Update Example
+`Supabase.Miso.Database` builds a query as supabase-js chains it: a table (`from`) or a Postgres function (`rpc`), what to do (`select`, `insert`, `update`, `upsert`, `delete`), then filters and modifiers, joined with `&` (`Data.Function`). `runQuery` runs it and decodes what it answers. Its names are supabase-js's (`select` is also `Miso`'s, and `update` an app's), so import it qualified.
 
 ```haskell
-import Supabase.Miso.Database
-import Data.Aeson (object, (.=))
+import           Data.Function ((&))
+import           Miso
+import           Miso.JSON
+import           Supabase.Miso.Core (SupabaseError (..))
+import qualified Supabase.Miso.Database as DB
 
--- Update a user's name where id equals 1
-updateUserName :: Effect parent model Action
-updateUserName = update
-  "users"                                    -- Table name
-  (object ["name" .= ("John Doe" :: String)])  -- Values to update
-  [eq "id" (1 :: Int)]                       -- Filters
-  (UpdateOptions Nothing)                    -- Options
-  UserUpdateSuccess                          -- Success callback
-  UserUpdateError                            -- Error callback
+data Todo = Todo { todoId :: Int, todoTask :: MisoString, todoDone :: Bool }
+  deriving (Eq, Show)
+
+instance FromJSON Todo where
+  parseJSON = withObject "Todo" $ \o ->
+    Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete"
 ```
 
-### Update with Multiple Filters
+### Select
 
 ```haskell
--- Update all active users with age greater than 18
-updateAdultUsers :: Effect parent model Action
-updateAdultUsers = update
-  "users"
-  (object ["verified" .= True])
-  [ eq "active" True
-  , gt "age" (18 :: Int)
-  ]
-  (UpdateOptions Nothing)
-  UserUpdateSuccess
-  UserUpdateError
+-- supabase.from('todos').select('*').eq('is_complete', false).order('inserted_at')
+fetchTodos :: Effect parent props model Action
+fetchTodos = DB.runQuery
+  (DB.from "todos" & DB.select "*" & DB.eq "is_complete" False & DB.order "inserted_at" DB.Asc)
+  GotTodos   -- [Todo] -> Action
+  Failed     -- SupabaseError -> Action
+
+-- A page of 20, newest first
+page :: Int -> DB.Query
+page n = DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Desc & DB.range (20 * n) (20 * n + 19)
+
+-- One row, as an object (an error, code PGRST116, when there is none, or more)
+DB.from "todos" & DB.select "*" & DB.eq "id" todoId & DB.single
+
+-- One row or none: Maybe Todo
+DB.from "todos" & DB.select "*" & DB.eq "id" todoId & DB.maybeSingle
+
+-- Related tables: PostgREST's embedding
+DB.from "lists" & DB.select "name, todos(task, is_complete)"
 ```
 
-### Update with Count Option
+### Insert, update, upsert and delete
+
+They answer no rows, unless a `select` follows: then they answer the rows they wrote, with their ids and defaults.
 
 ```haskell
--- Update and get count of affected rows
-updateWithCount :: Effect parent model Action
-updateWithCount = update
-  "users"
-  (object ["last_login" .= ("2024-01-01" :: String)])
-  [eq "id" (42 :: Int)]
-  (UpdateOptions (Just Exact))  -- Return exact count
-  UserUpdateSuccess
-  UserUpdateError
+-- The new row: supabase.from('todos').insert({ task }).select().single()
+addTodo :: MisoString -> Effect parent props model Action
+addTodo task = DB.runQuery
+  (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single)
+  Added      -- Todo -> Action
+  Failed
+
+-- Rows: a list
+DB.from "todos" & DB.insert [ object [ "task" .= t ] | t <- tasks ]
+
+-- Set columns of the rows the filters choose; no answer needed
+toggle :: Todo -> Effect parent props model Action
+toggle todo = DB.runQuery_
+  (DB.from "todos" & DB.update (object [ "is_complete" .= not (todoDone todo) ]) & DB.eq "id" (todoId todo))
+  Toggled    -- Action
+  Failed
+
+-- Insert, or update the row with the primary key (or the columns of upOnConflict)
+DB.from "todos" & DB.upsert (object [ "id" .= todoId todo, "task" .= todoTask todo ]) & DB.select "*" & DB.single
+DB.from "profiles" & DB.upsertWith DB.defaultUpsertOptions { DB.upOnConflict = Just "username" } profile
+
+-- Delete, and answer the rows deleted
+DB.from "todos" & DB.delete & DB.eq "is_complete" True & DB.select "*"
 ```
 
-## Upsert Function
+Give `update` and `delete` a filter: without one they write every row row level security lets them.
 
-The `upsert` function performs an INSERT if the row doesn't exist, or UPDATE if it does. Primary keys must be included in the values.
-
-### Basic Upsert Example
+### Filters
 
 ```haskell
-import Supabase.Miso.Database
-import Data.Aeson (object, (.=))
-
--- Upsert a single user (insert or update based on primary key)
-upsertUser :: Effect parent model Action
-upsertUser = upsert
-  "users"                                    -- Table name
-  (object ["id" .= (1 :: Int), "name" .= ("John Doe" :: String)])  -- Values (must include primary key)
-  (UpsertOptions Nothing Nothing Nothing Nothing)  -- Options
-  UserUpsertSuccess                          -- Success callback
-  UserUpsertError                            -- Error callback
+DB.eq "is_complete" True            -- also neq, gt, gte, lt, lte
+DB.like "task" "%milk%"             -- ilike ignores case
+DB.is "deleted_at" Nothing          -- IS NULL; Just True, Just False
+DB.in_ "id" [1, 2, 3 :: Int]        -- notIn
+DB.contains "tags" ["urgent" :: MisoString]   -- containedBy, overlaps
+DB.textSearch "fts" "milk & eggs"
+DB.match (object [ "is_complete" .= False, "list_id" .= listId ])
+DB.not_ "task" "is" Null            -- any of PostgREST's operators
+DB.or_ "is_complete.eq.true,task.ilike.*milk*"
+DB.filter_ "inserted_at" "gte" ("2026-01-01" :: MisoString)
 ```
 
-### Upsert with Conflict Resolution
+### Counts
 
 ```haskell
--- Specify which column to use for conflict resolution
-upsertUserByEmail :: Effect parent model Action
-upsertUserByEmail = upsert
-  "users"
-  (object ["email" .= ("user@example.com" :: String), "name" .= ("John" :: String)])
-  (UpsertOptions
-    { upCount = Just Exact
-    , upOnConflict = Just "email"  -- Use email for conflict detection
-    , upIgnoreDuplicates = Nothing
-    , upDefaultToNull = Nothing
-    })
-  UserUpsertSuccess
-  UserUpsertError
+-- Only the count: HEAD, no rows
+countDone :: Effect parent props model Action
+countDone = DB.runCount
+  (DB.from "todos" & DB.selectWith DB.defaultFetchOptions { DB.foCount = Just DB.Exact, DB.foHead = Just True } "*" & DB.eq "is_complete" True)
+  GotCount   -- Int -> Action
+  Failed
+
+-- The rows and the count of all of them (for a page: "21-40 of 132")
+DB.runQueryCount
+  (DB.from "todos" & DB.selectWith DB.defaultFetchOptions { DB.foCount = Just DB.Exact } "*" & DB.range 20 39)
+  GotPage    -- [Todo] -> Maybe Int -> Action
+  Failed
 ```
 
-### Bulk Upsert
+`Planned` and `Estimated` count with Postgres' statistics, for big tables.
+
+### Postgres functions
+
+```sql
+create function todos_count(done boolean) returns bigint
+  language sql stable security invoker set search_path = ''
+  as $$ select count(*) from public.todos where is_complete = done $$;
+```
 
 ```haskell
--- Upsert multiple rows at once
-bulkUpsertProducts :: Effect parent model Action
-bulkUpsertProducts = upsert
-  "products"
-  (toJSON [ object ["id" .= (1 :: Int), "name" .= ("Product A" :: String)]
-          , object ["id" .= (2 :: Int), "name" .= ("Product B" :: String)]
-          ])
-  (UpsertOptions Nothing Nothing Nothing Nothing)
-  ProductsUpsertSuccess
-  ProductsUpsertError
+-- supabase.rpc('todos_count', { done: true })
+DB.runQuery (DB.rpc "todos_count" (object [ "done" .= True ])) GotCount Failed
+
+-- A function that returns rows can be filtered and modified as a select
+DB.rpc "search_todos" (object [ "term" .= term ]) & DB.limit 10
+
+-- Read-only, with GET
+DB.rpcWith DB.defaultRpcOptions { DB.roGet = Just True } "todos_count" (object [ "done" .= True ])
 ```
 
-### Upsert with Duplicate Handling
+### Errors
+
+The error is a `SupabaseError`, with the Postgres code:
 
 ```haskell
--- Ignore rows that would violate unique constraints
-upsertIgnoreDuplicates :: Effect parent model Action
-upsertIgnoreDuplicates = upsert
-  "users"
-  (object ["email" .= ("user@example.com" :: String), "name" .= ("John" :: String)])
-  (UpsertOptions
-    { upCount = Nothing
-    , upOnConflict = Nothing
-    , upIgnoreDuplicates = Just True  -- Skip duplicates instead of failing
-    , upDefaultToNull = Nothing
-    })
-  UserUpsertSuccess
-  UserUpsertError
+update (Failed err) = case errCode err of
+  Just "23505" -> io_ (consoleLog "that is there already")      -- unique violation
+  Just "23514" -> io_ (consoleLog "a check constraint failed")
+  Just "42501" -> io_ (consoleLog "row level security")
+  Just "PGRST116" -> io_ (consoleLog "no row, or more than one")
+  _ -> io_ (consoleError (errMessage err))
 ```
 
-## Delete Function
-
-The `deleteFrom` function removes rows from a table. Always use filters to target specific rows.
-
-### Basic Delete Example
-
-```haskell
-import Supabase.Miso.Database
-import Data.Aeson (object, (.=))
-
--- Delete a single user by ID
-deleteUser :: Int -> Effect parent model Action
-deleteUser uid = deleteFrom
-  "users"                          -- Table name
-  [eq "id" uid]                    -- Filters
-  (DeleteOptions Nothing)          -- Options
-  UserDeleteSuccess                -- Success callback
-  UserDeleteError                  -- Error callback
-```
-
-### Delete with Multiple Filters
-
-```haskell
--- Delete all inactive users older than a certain date
-deleteInactiveUsers :: Effect parent model Action
-deleteInactiveUsers = deleteFrom
-  "users"
-  [ eq "status" ("inactive" :: String)
-  , lt "last_login" ("2023-01-01" :: String)
-  ]
-  (DeleteOptions Nothing)
-  UsersDeleteSuccess
-  UsersDeleteError
-```
-
-### Delete with Count
-
-```haskell
--- Delete and get count of deleted rows
-deleteWithCount :: Effect parent model Action
-deleteWithCount = deleteFrom
-  "users"
-  [eq "status" ("deleted" :: String)]
-  (DeleteOptions (Just Exact))
-  (\result -> case result of
-    Object obj -> case H.lookup "count" obj of
-      Just (Number n) -> LogDeletedCount (floor n)
-      _ -> LogDeletedRows result
-    _ -> LogDeletedRows result)
-  DeleteError
-```
-
-### Delete Multiple Rows by IDs
-
-```haskell
--- Delete users by their IDs
-deleteUsersByIds :: [Int] -> Effect parent model Action
-deleteUsersByIds ids = deleteFrom
-  "users"
-  [in_ "id" ids]
-  (DeleteOptions Nothing)
-  UsersDeleteSuccess
-  UsersDeleteError
-```
-
-## Filters
-
-Filters are built using the `Filter` data type, which consists of:
-
-- `fColumn`: The column name to filter on
-- `fOperator`: The comparison operator
-- `fValue`: The value to compare against
-
-### Filter Operators
-
-The library provides the following operators:
-
-- `Eq` - Equal to
-- `Neq` - Not equal to
-- `Gt` - Greater than
-- `Gte` - Greater than or equal to
-- `Lt` - Less than
-- `Lte` - Less than or equal to
-- `Like` - Pattern matching
-- `ILike` - Case-insensitive pattern matching
-- `Is` - For null/boolean checks
-- `In` - In array
-
-### Manual Filter Construction
-
-```haskell
-import Data.Aeson (toJSON)
-
--- Manually construct a filter
-myFilter :: Filter
-myFilter = Filter
-  { fColumn = "email"
-  , fOperator = Like
-  , fValue = toJSON ("%@example.com" :: String)
-  }
-```
-
-## Filter Builder Functions
-
-For convenience, the library provides helper functions to create filters more easily:
-
-### Equality Filters
-
-```haskell
--- Equal to
-eq "status" ("active" :: String)
-eq "age" (25 :: Int)
-
--- Not equal to
-neq "role" ("admin" :: String)
-neq "count" (0 :: Int)
-```
-
-### Comparison Filters
-
-```haskell
--- Greater than
-gt "score" (100 :: Int)
-gt "price" (99.99 :: Double)
-
--- Greater than or equal to
-gte "age" (18 :: Int)
-
--- Less than
-lt "stock" (10 :: Int)
-
--- Less than or equal to
-lte "attempts" (3 :: Int)
-```
-
-### Pattern Matching
-
-```haskell
--- Case-sensitive pattern matching
-like "email" "%@gmail.com"
-
--- Case-insensitive pattern matching
-ilike "name" "%john%"
-```
-
-### Null and Boolean Checks
-
-```haskell
--- Check for null
-is "deleted_at" Null
-
--- Check boolean values
-is "active" True
-```
-
-### Array Membership
-
-```haskell
--- Check if value is in array
-in_ "status" ["pending", "active", "completed"]
-in_ "id" [1, 2, 3, 4, 5]
-```
-
-## Select with Filters
-
-The `selectWithFilters` function allows you to query data with filters applied.
-
-### Basic Select with Filter
-
-```haskell
--- Select all columns for users with a specific email
-selectUserByEmail :: Effect parent model Action
-selectUserByEmail = selectWithFilters
-  "users"                          -- Table name
-  "*"                              -- Select all columns
-  [eq "email" "user@example.com"]  -- Filters
-  (FetchOptions Nothing Nothing)   -- Options
-  UsersFetched                     -- Success callback
-  FetchError                       -- Error callback
-```
-
-### Select Specific Columns with Multiple Filters
-
-```haskell
--- Select name and email for active adult users
-selectActiveAdults :: Effect parent model Action
-selectActiveAdults = selectWithFilters
-  "users"
-  "name,email,age"
-  [ eq "active" True
-  , gte "age" (18 :: Int)
-  ]
-  (FetchOptions Nothing Nothing)
-  UsersFetched
-  FetchError
-```
-
-### Select with Count
-
-```haskell
--- Get users with count
-selectWithCount :: Effect parent model Action
-selectWithCount = selectWithFilters
-  "users"
-  "*"
-  [eq "verified" True]
-  (FetchOptions (Just Exact) Nothing)  -- Return exact count
-  UsersFetched
-  FetchError
-```
-
-### Complex Query Example
-
-```haskell
--- Find premium users who have logged in recently
-selectPremiumRecentUsers :: Effect parent model Action
-selectPremiumRecentUsers = selectWithFilters
-  "users"
-  "id,name,email,subscription_tier,last_login"
-  [ eq "subscription_tier" ("premium" :: String)
-  , gt "last_login" ("2024-01-01" :: String)
-  , neq "status" ("suspended" :: String)
-  ]
-  (FetchOptions (Just Planned) Nothing)
-  PremiumUsersFetched
-  FetchError
-```
-
-## Complete Example with Model and Update
-
-Here's a complete example showing how to integrate these functions into a Miso application:
-
-```haskell
-{-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards #-}
-
-module Main where
-
-import Miso
-import Miso.String
-import Data.Aeson
-import Supabase.Miso.Database
-
--- Model
-data Model = Model
-  { users :: [User]
-  , error :: Maybe MisoString
-  } deriving (Eq, Show)
-
-data User = User
-  { userId :: Int
-  , userName :: String
-  , userEmail :: String
-  } deriving (Eq, Show)
-
-instance FromJSON User where
-  parseJSON = withObject "User" $ \o -> User
-    <$> o .: "id"
-    <*> o .: "name"
-    <*> o .: "email"
-
--- Actions
-data Action
-  = FetchUsers
-  | UsersFetched Value
-  | UpdateUser Int String
-  | UserUpdated Value
-  | UpsertUser Int String
-  | UserUpserted Value
-  | DeleteUser Int
-  | UserDeleted Value
-  | HandleError MisoString
-  | NoOp
-
--- Update
-updateModel :: Action -> Model -> Effect Action Model
-updateModel action model@Model{..} = case action of
-  FetchUsers -> model <# fetchAllUsers
-
-  UsersFetched value -> case fromJSON value of
-    Success users' -> noEff model { users = users' }
-    Error msg -> noEff model { error = Just (ms msg) }
-
-  UpdateUser uid newName -> model <# updateUserName uid newName
-
-  UserUpdated _ -> model <# fetchAllUsers  -- Refresh the list
-
-  UpsertUser uid newName -> model <# upsertUserName uid newName
-
-  UserUpserted _ -> model <# fetchAllUsers  -- Refresh the list
-
-  DeleteUser uid -> model <# deleteUserById uid
-
-  UserDeleted _ -> model <# fetchAllUsers  -- Refresh the list
-
-  HandleError err -> noEff model { error = Just err }
-
-  NoOp -> noEff model
-
--- Effects
-fetchAllUsers :: Effect Action Model
-fetchAllUsers = selectWithFilters
-  "users"
-  "*"
-  [eq "active" True]
-  (FetchOptions Nothing Nothing)
-  UsersFetched
-  HandleError
-
-updateUserName :: Int -> String -> Effect Action Model
-updateUserName uid newName = updateTable
-  "users"
-  (object ["name" .= newName])
-  [eq "id" uid]
-  (UpdateOptions Nothing)
-  UserUpdated
-  HandleError
-
-upsertUserName :: Int -> String -> Effect Action Model
-upsertUserName uid newName = upsert
-  "users"
-  (object ["id" .= uid, "name" .= newName])
-  (UpsertOptions Nothing Nothing Nothing Nothing)
-  UserUpserted
-  HandleError
-
-deleteUserById :: Int -> Effect Action Model
-deleteUserById uid = deleteFrom
-  "users"
-  [eq "id" uid]
-  (DeleteOptions Nothing)
-  UserDeleted
-  HandleError
-```
-
-## Notes
-
-1. **Filter Chaining**: Filters are applied sequentially in the order they appear in the list.
-
-2. **Type Safety**: The filter builder functions use `ToJSON` constraint, allowing you to pass any serializable value while maintaining type safety.
-
-3. **Error Handling**: Always provide both success and error callbacks. The error callback receives a `MisoString` with the error message.
-
-4. **Options**: All database operations support options like `Count`, which can be used to return the count of affected/fetched rows.
-
-5. **JavaScript Integration**: The filters are converted to JavaScript and applied using the Supabase JavaScript client's filter methods (`eq`, `gt`, `in`, etc.).
-
-6. **Upsert Primary Keys**: When using `upsert`, you must include the primary key in the values object. If the primary key exists, the row will be updated; otherwise, a new row will be inserted.
-
-7. **Delete Filters**: Always use filters with `deleteFrom` to target specific rows. Using `deleteFrom` without filters would attempt to delete all rows in the table (subject to RLS policies).
-
-8. **Returning Data**: By default, `update`, `upsert`, and `delete` operations don't return the affected rows. To return data, you need to chain `.select()` in the response handling (typically done in the JavaScript layer or by modifying the returned Value in your success callback).
+An answer that does not decode is an error too, with no code.

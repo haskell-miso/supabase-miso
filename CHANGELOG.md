@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+The query builder (#18):
+
+* Breaking: `Supabase.Miso.Database` builds a query as supabase-js chains
+  it: `from` or `rpc`, then `select`, `insert`, `update`, `upsert` or
+  `delete`, then filters and modifiers, joined with `&`; `runQuery`,
+  `runQuery_`, `runQueryCount` and `runCount` run it.  It replaces
+  `select`, `selectWithFilters`, `insert`, `upsert`, `updateTable`,
+  `deleteFrom`, `Filter` and `FilterOperator`.
+* The rows come decoded (`FromJSON`), and writes answer the rows they wrote
+  when a `select` follows (`.insert(row).select().single()`).
+* Modifiers: `order`, `limit`, `range`, `single` and `maybeSingle`.
+* Filters: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`,
+  `in_`, `notIn`, `contains`, `containedBy`, `overlaps`, `textSearch`,
+  `match`, `not_`, `or_` and `filter_`.
+* `rpc` and `rpcWith` call a Postgres function.
+* Counts: the options' `Count` was sent, but its answer was dropped;
+  `runQueryCount` answers it with the rows, and `runCount` alone.
+* Breaking: `Supabase.Miso.Storage`'s `column`, `order`, `limit`, `offset`,
+  `search` and `sortBy` are `sortColumn`, `sortOrder`, `listLimit`,
+  `listOffset`, `listSearch` and `listSortBy`, so as not to clash with the
+  query builder (or `Miso`'s `offset`).
+
 Errors, and how calls are made (#18):
 
 * Breaking: every error callback gets a `SupabaseError` (`Supabase.Miso.Core`)

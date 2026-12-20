@@ -176,4 +176,7 @@ $ node run.mjs        # or: bun run.mjs
 - [x] [Update data](https://supabase.com/docs/reference/javascript/update)
 - [x] [Upsert data](https://supabase.com/docs/reference/javascript/upsert)
 - [x] [Delete data](https://supabase.com/docs/reference/javascript/delete)
-- [ ] [Call a Postgres function](https://supabase.com/docs/reference/javascript/rpc)
+- [x] [Call a Postgres function](https://supabase.com/docs/reference/javascript/rpc)
+- [x] [Using filters](https://supabase.com/docs/reference/javascript/using-filters)
+- [x] [Using modifiers](https://supabase.com/docs/reference/javascript/using-modifiers): `order`, `limit`, `range`, `single`, `maybeSingle`, and the rows written (`select` after a write)
+- [x] Counts (`runQueryCount`, `runCount`)
