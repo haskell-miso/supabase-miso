@@ -215,8 +215,10 @@ update_ = \case
   Toggle todo -> do
     clearMessages
     m <- get
-    let toggled = todo { todoDone = not (todoDone todo) }
-    forM_ (modelUser m) $ \user -> do
+    -- the todo as it is now, not as the view had it: a second click can
+    -- come before the first one's render
+    forM_ ((,) <$> modelUser m <*> find ((== todoId todo) . todoId) (modelTodos m)) $ \(user, current) -> do
+      let toggled = current { todoDone = not (todoDone current) }
       modify (replaceTodo toggled)
       DB.runQuery
         ( DB.from "todos"
@@ -226,7 +228,7 @@ update_ = \case
         & DB.single
         )
         (Updated (userId user))
-        (NotUpdated todo)
+        (NotUpdated current)
   Edit todo ->
     modify (\m -> m { modelEditing = Just (todoId todo, todoTask todo) })
   SetEdit task ->
