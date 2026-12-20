@@ -46,7 +46,9 @@ import qualified Data.Map.Strict as M
 import           Data.Map.Strict (Map)
 import           Data.Time
 import           Control.Applicative ((<|>))
+import           Control.Monad (unless)
 import           Data.Foldable (forM_)
+import           Data.IORef (atomicModifyIORef', newIORef)
 -----------------------------------------------------------------------------
 import           Miso.JSON
 import           Miso.String (MisoString)
@@ -149,6 +151,7 @@ type AuthChangeCallback action = AuthChangeEvent -> Maybe Session -> action
 data Subscription
   = Subscription
   { subUnsubscribe :: IO ()
+  -- ^ Stop listening (once: again does nothing)
   }
 -----------------------------------------------------------------------------
 data SignUpEmailOptions
@@ -310,9 +313,13 @@ onAuthStateChange callback successful errorful = withSink $ \sink -> do
       sink (errorful err)
     Right answer -> do
       subscription <- answerData answer ! "subscription"
+      -- once: again would free the listener again
+      done <- newIORef False
       sink $ successful $ Subscription $ do
-        _ <- subscription # "unsubscribe" $ ()
-        freeFunction (Function listener)
+        already <- atomicModifyIORef' done (\d -> (True, d))
+        unless already $ do
+          _ <- subscription # "unsubscribe" $ ()
+          freeFunction (Function listener)
 -----------------------------------------------------------------------------
 data AuthData
   = AuthData
