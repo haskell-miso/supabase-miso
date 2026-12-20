@@ -12,7 +12,8 @@
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------
-import           Control.Monad (unless, when)
+import           Control.Monad (when)
+import           Data.Foldable (forM_)
 import           Data.Function ((&))
 import           Miso hiding (Object (..))
 import qualified Miso.Html.Element as H
@@ -83,13 +84,16 @@ data Action
   | WithGitHub
   | Anonymously
   | SignOut
-  | GotTodos [Todo]
+  -- the answers for a user (their id): dropped if another user (or none)
+  -- is signed in by the time they come
+  | GotTodos MisoString [Todo]
   | SetTask MisoString
   | Add
-  | Added Todo
+  | Added MisoString Todo
   | NotAdded MisoString SupabaseError
   | Toggle Todo
-  | Toggled Todo
+  | Toggled MisoString Todo
+  | NotToggled Todo SupabaseError
   | Delete Todo
   | Deleted Int
   | Failed SupabaseError
@@ -108,10 +112,10 @@ update_ = \case
     let user = sessionUser <$> session
     -- signed in: the password is not kept (nor shown again after signing out)
     put m { modelUser = user, modelReady = True, modelPassword = maybe (modelPassword m) (const "") user }
-    when (fmap userId user /= fmap userId (modelUser m)) $
-      case user of
-        Just _ -> fetchTodos
-        Nothing -> modify (\m' -> m' { modelTodos = [] })
+    -- another user (or none): not the last one's todos, even for a moment
+    when (fmap userId user /= fmap userId (modelUser m)) $ do
+      modify (\m' -> m' { modelTodos = [] })
+      forM_ user (fetchTodos . userId)
   SetEmail email ->
     modify (\m -> m { modelEmail = email })
   SetPassword password ->
@@ -154,8 +158,8 @@ update_ = \case
   SignOut -> do
     clearMessages
     signOut defaultSignOutOptions Ignore Failed
-  GotTodos todos ->
-    modify (\m -> m { modelTodos = todos })
+  GotTodos uid todos ->
+    forUser uid (\m -> m { modelTodos = todos })
   SetTask task ->
     modify (\m -> m { modelTask = task })
   -- insert the row, and answer it, with its id
@@ -163,28 +167,41 @@ update_ = \case
     clearMessages
     m <- get
     let task = S.strip (modelTask m)
-    unless (S.null task) $ do
-      modify (\m' -> m' { modelTask = "" })
-      DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) Added (NotAdded task)
-  Added todo ->
-    modify (\m -> m { modelTodos = modelTodos m ++ [todo] })
+    case modelUser m of
+      Just user | not (S.null task) -> do
+        modify (\m' -> m' { modelTask = "" })
+        DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) (Added (userId user)) (NotAdded task)
+      _ -> pure ()
+  Added uid todo ->
+    forUser uid (\m -> m { modelTodos = modelTodos m ++ [todo] })
   -- the task back in its field, to try again
   NotAdded task err -> do
     modify (\m -> m { modelTask = if S.null (modelTask m) then task else modelTask m })
     update_ (Failed err)
-  Toggle todo ->
-    DB.runQuery
-      ( DB.from "todos"
-      & DB.update (object [ "is_complete" .= not (todoDone todo) ])
-      & DB.eq "id" (todoId todo)
-      & DB.select "*"
-      & DB.single
-      )
-      Toggled
-      Failed
-  Toggled todo ->
-    modify (\m -> m { modelTodos = [ if todoId t == todoId todo then todo else t | t <- modelTodos m ] })
-  Delete todo ->
+  -- the box shows the change at once (so a second click, before the
+  -- answer, changes it back), and goes back if the update fails
+  Toggle todo -> do
+    clearMessages
+    m <- get
+    let toggled = todo { todoDone = not (todoDone todo) }
+    forM_ (modelUser m) $ \user -> do
+      modify (replaceTodo toggled)
+      DB.runQuery
+        ( DB.from "todos"
+        & DB.update (object [ "is_complete" .= todoDone toggled ])
+        & DB.eq "id" (todoId todo)
+        & DB.select "*"
+        & DB.single
+        )
+        (Toggled (userId user))
+        (NotToggled todo)
+  Toggled uid todo ->
+    forUser uid (replaceTodo todo)
+  NotToggled todo err -> do
+    modify (replaceTodo todo)
+    update_ (Failed err)
+  Delete todo -> do
+    clearMessages
     DB.runQuery_ (DB.from "todos" & DB.delete & DB.eq "id" (todoId todo)) (Deleted (todoId todo)) Failed
   Deleted i ->
     modify (\m -> m { modelTodos = filter ((/= i) . todoId) (modelTodos m) })
@@ -194,9 +211,18 @@ update_ = \case
     pure ()
 -----------------------------------------------------------------------------
 -- | The user's todos (row level security answers only theirs), oldest first.
-fetchTodos :: Effect () () Model Action
-fetchTodos =
-  DB.runQuery (DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Asc) GotTodos Failed
+fetchTodos :: MisoString -> Effect () () Model Action
+fetchTodos uid =
+  DB.runQuery (DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Asc) (GotTodos uid) Failed
+-----------------------------------------------------------------------------
+-- | A change for the user of the id, if they are still signed in.
+forUser :: MisoString -> (Model -> Model) -> Effect () () Model Action
+forUser uid change =
+  modify (\m -> if fmap userId (modelUser m) == Just uid then change m else m)
+-----------------------------------------------------------------------------
+-- | The todo of its id, replaced.
+replaceTodo :: Todo -> Model -> Model
+replaceTodo todo m = m { modelTodos = [ if todoId t == todoId todo then todo else t | t <- modelTodos m ] }
 -----------------------------------------------------------------------------
 clearMessages :: Effect () () Model Action
 clearMessages = modify (\m -> m { modelNotice = Nothing, modelProblem = Nothing })
@@ -241,6 +267,7 @@ signInView m = H.section_ []
   , H.p_ [ P.class_ "or" ] [ "or" ]
   , H.button_ [ E.onClick SendLink ] [ "Email me a sign-in link" ]
   , H.button_ [ E.onClick WithGitHub ] [ "Continue with GitHub" ]
+  , H.p_ [ P.class_ "hint" ] [ "GitHub needs an OAuth app first: see the README." ]
   , H.button_ [ E.onClick Anonymously ] [ "Try it without an account" ]
   ]
 -----------------------------------------------------------------------------
