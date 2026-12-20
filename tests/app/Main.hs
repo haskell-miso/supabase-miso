@@ -556,6 +556,14 @@ tests rid =
         (\v -> k (expect (field "message" v == Success (String "Hello, ada!")) (encode v)))
         (k . failWith)
     )
+  , ( "edge: a body with a content-type header (lower case) is JSON", \k ->
+      invokeWith "hello" defaultInvokeOptions
+        { ivBody = Just (object [ "name" .= ("grace" :: MisoString) ])
+        , ivHeaders = [ ("content-type", "application/json") ]
+        }
+        (\v -> k (expect (field "message" v == Success (String "Hello, grace!")) (encode v)))
+        (k . failWith)
+    )
   , ( "edge: a function's error status, and what it answered", \k ->
       invoke "hello" (object [])
         (\v -> k (Left (encode (v :: Value))))

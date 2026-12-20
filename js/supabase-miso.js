@@ -129,6 +129,10 @@
 
   // the removals of channels (promises), by topic
   const removing = new Map();
+  // a channel's callbacks (Haskell's) are called until it is removed, then
+  // never: realtime-js keeps a channel whose leave failed, with them, and
+  // supabase-miso frees them.  The channel's function stops them.
+  const stops = new WeakMap();
 
   function isOpen(name) {
     return client()
@@ -155,9 +159,14 @@
     if (isOpen("realtime:" + topic))
       throw new Error(`a channel named ${topic} is open already: one channelSub for a name`);
     const channel = client().channel(topic, params);
+    let live = true;
+    const gate = (callback) => (...args) => {
+      if (live) callback(...args);
+    };
+    stops.set(channel, () => (live = false));
     try {
-      for (const [type, filter, callback] of listeners) channel.on(type, filter, callback);
-      channel.subscribe(status);
+      for (const [type, filter, callback] of listeners) channel.on(type, filter, gate(callback));
+      channel.subscribe(gate(status));
     } catch (e) {
       remove(channel);
       throw e;
@@ -166,6 +175,11 @@
   }
 
   function remove(channel) {
+    stops.get(channel)?.();
+    stops.delete(channel);
+    // gone already (the server closed it): removing it would remove a newer
+    // channel of its name too, as realtime-js removes by name
+    if (!client().getChannels().includes(channel)) return Promise.resolve({ data: null });
     const topic = channel.topic;
     const removal = client()
       .removeChannel(channel)

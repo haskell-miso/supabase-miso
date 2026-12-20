@@ -8,7 +8,8 @@ Realtime and Edge Functions (#18):
   listeners of Postgres changes (`Change`, its rows as `Value`s),
   broadcasts, presence (sync, join, leave) and system messages; it reports
   its `ChannelStatus`, and removes the channel when it stops, with no more
-  reports from its listeners.  One `channelSub` for a name: a second one
+  reports from its listeners (the glue stops calling them, also when the
+  leave fails and realtime-js keeps the channel).  One `channelSub` for a name: a second one
   reports an error (supabase-js would give it the first one's channel),
   and one of a name that a stopping `channelSub` has waits for its channel
   to go (a component that remounts).  A listener or subscription that

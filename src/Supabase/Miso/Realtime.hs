@@ -39,7 +39,6 @@ module Supabase.Miso.Realtime
   , untrack
   ) where
 -----------------------------------------------------------------------------
-import           Control.Monad (unless)
 import           Data.Foldable (forM_)
 import           Data.IORef (newIORef, readIORef, writeIORef)
 import qualified Data.Map.Strict as M
@@ -195,14 +194,10 @@ channelSub
   -> Sub model action
 channelSub topic options listeners onStatus sink = createSub acquire release sink
   where
+    -- the glue calls the callbacks until the channel is removed, then never:
+    -- the app that stopped the Sub hears no more of it
     acquire = do
-      -- the app stopped the Sub: the channel calls its callbacks until it
-      -- is removed, but they report nothing
-      closing <- newIORef False
-      let report action = do
-            closed <- readIORef closing
-            unless closed (sink action)
-          failed err = do
+      let failed err = do
             sink (onStatus (ChannelError (errMessage err)))
             pure Nothing
       -- the channel of a channelSub of the same name that stopped (a
@@ -211,11 +206,11 @@ channelSub topic options listeners onStatus sink = createSub acquire release sin
         Left err -> failed err
         Right _ -> do
           channelRef <- newIORef jsNull
-          made <- mapM (listen report onStatus (readIORef channelRef)) listeners
+          made <- mapM (listen sink onStatus (readIORef channelRef)) listeners
           status <- syncCallback2 $ \status_ err_ -> do
             name <- fromJSValUnchecked status_
             message <- errorMessage err_
-            report $ onStatus $ case (name :: MisoString) of
+            sink $ onStatus $ case (name :: MisoString) of
               "SUBSCRIBED" -> ChannelSubscribed
               "TIMED_OUT" -> ChannelTimedOut
               "CLOSED" -> ChannelClosed
@@ -233,15 +228,15 @@ channelSub topic options listeners onStatus sink = createSub acquire release sin
               failed err
             Right answer -> do
               writeIORef channelRef (answerData answer)
-              pure (Just (answerData answer, closing, callbacks))
-    release acquired = forM_ acquired $ \(channel, closing, callbacks) -> do
-      writeIORef closing True
+              pure (Just (answerData answer, callbacks))
+    release acquired = forM_ acquired $ \(channel, callbacks) -> do
       _ <- callGlue "remove" [channel]
       mapM_ (freeFunction . Function) callbacks
     errorMessage err_ = do
       isError <- not <$> ((||) <$> isUndefined err_ <*> isNull err_)
+      -- (one with no message, or not a string, has the status's name)
       if isError
-        then Just <$> (fromJSValUnchecked =<< err_ ! "message")
+        then fromJSVal =<< err_ ! "message"
         else pure Nothing
 -----------------------------------------------------------------------------
 -- | A listener, for the channel's @on@: @[type, filter, callback]@, and

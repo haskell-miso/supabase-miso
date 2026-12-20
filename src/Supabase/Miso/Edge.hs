@@ -22,7 +22,6 @@ module Supabase.Miso.Edge
   , defaultInvokeOptions
   ) where
 -----------------------------------------------------------------------------
-import           Control.Monad (unless)
 import           Data.Char (toLower)
 import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
@@ -56,9 +55,11 @@ instance ToJSVal InvokeOptions where
     -- or "" as they are
     forM_ ivBody $ \body -> do
       setProp "body" (encode body) o
-      unless (any (isContentType . fst) ivHeaders) $
-        setProp "Content-Type" ("application/json" :: MisoString) headers
-    forM_ ivHeaders $ \(name, value) -> setProp name value headers
+      setProp "Content-Type" ("application/json" :: MisoString) headers
+    -- a content-type as Content-Type, the one supabase-js looks for (else
+    -- it would add text/plain to it)
+    forM_ ivHeaders $ \(name, value) ->
+      setProp (if isContentType name then "Content-Type" else name) value headers
     setProp "headers" headers o
     forM_ ivMethod $ \m -> setProp "method" m o
     forM_ ivRegion $ \region -> setProp "region" region o
