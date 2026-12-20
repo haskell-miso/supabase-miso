@@ -1,6 +1,30 @@
 # Revision history for supabase-miso
 
-## Unreleased
+## 0.2.0.0 -- 2026-12-20
+
+### Upgrading from 0.1.0.0
+
+Every error callback gets a `SupabaseError` (its message is `errMessage`),
+and the database calls are a query, built as supabase-js chains it
+(`import qualified Supabase.Miso.Database as DB`, and `&` from `Data.Function`):
+
+| 0.1.0.0 | 0.2.0.0 |
+|---------|---------|
+| `(MisoString -> action)`, the error callback | `(SupabaseError -> action)` |
+| `select "todos" "*" opts ok err` | `DB.runQuery (DB.from "todos" & DB.selectWith opts "*") ok err` |
+| `selectWithFilters "todos" "*" [eq "done" False] opts ok err` | `DB.runQuery (DB.from "todos" & DB.selectWith opts "*" & DB.eq "done" False) ok err` |
+| `insert "todos" row opts ok err` | `DB.runQuery_ (DB.from "todos" & DB.insertWith opts row) done err`, or `& DB.select "*" & DB.single` and `DB.runQuery` for the row |
+| `upsert "todos" row opts ok err` | `DB.runQuery_ (DB.from "todos" & DB.upsertWith opts row) done err` |
+| `updateTable "todos" values [eq "id" 1] opts ok err` | `DB.runQuery_ (DB.from "todos" & DB.updateWith opts values & DB.eq "id" 1) done err` |
+| `deleteFrom "todos" [eq "id" 1] opts ok err` | `DB.runQuery_ (DB.from "todos" & DB.deleteWith opts & DB.eq "id" 1) done err` |
+| `Filter`, `FilterOperator`, a list of filters | `DB.eq`, `DB.neq`, ... (`Query -> Query`), joined with `&` |
+| `signUpEmail`, `signUpPhone`, `signInWithPassword` answer an `AuthResponse` | they answer `AuthData` (`adUser`, `adSession`) |
+| `signOut opts (\_ -> done) err`, `resetPasswordForEmail email opts (\_ -> done) err` | `signOut opts done err`, `resetPasswordForEmail email opts done err` |
+| Storage's `column`, `order`, `limit`, `offset`, `search`, `sortBy` | `sortColumn`, `sortOrder`, `listLimit`, `listOffset`, `listSearch`, `listSortBy` |
+| `runSupabase`, `runSupabaseFrom`, `runSupabaseQuery`, `runSupabaseSelect`, `runSupabaseUpdate`, `runSupabaseDelete`, and the callbacks (`successCallback`, ...) | `callSupabase`, `callSupabase_` or `callSupabaseWith`, of `Step`s (a method the library does not have yet) |
+
+The page makes the supabase-js client before the app starts (see the
+README): `supabase-miso` reads `globalThis.supabase`.
 
 Realtime and Edge Functions (#18):
 
@@ -98,7 +122,7 @@ Errors, and how calls are made (#18):
 * Integration tests (`tests/`): a miso app that runs the library against a
   local Supabase, in a headless Chrome (`tests/run.mjs`), and a CI job.
 
-Fixes, checked against supabase-js 2.117.3:
+Fixes:
 
 * Every call reports back: the success callback gets the data also when it
   is null (insert or upsert without `.select()`, update, delete, signOut),
@@ -112,14 +136,10 @@ Fixes, checked against supabase-js 2.117.3:
 * `onAuthStateChange` and `getPublicUrl` no longer throw (their results are
   not promises).  The auth listener gets the event and the session, and the
   subscription's `unsubscribe` works.
-* `updateTable` passes its values, filters and options as the glue reads
-  them (they did not match).
-* `selectWithFilters` and `deleteFrom` pass `count` and `head` as options of
-  `select` and `delete` (there is no `query.count()` or `query.head()`).
 * Options left as `Nothing` are left out, not sent as null: `upsert` sent
   `on_conflict=null`, and `defaultToNull` changed.
-* `AuthResponse` reads what the success callback gets, `{ user, session }`
-  (it expected `{ data, error }`, so signing up or in never decoded).
+* Signing up or in decodes what supabase-js answers, `{ user, session }`
+  (`AuthResponse` expected `{ data, error }`, so it never decoded).
   `adSession` is a `Maybe Session` (no session until the email is
   confirmed), optional user fields may be missing, and timestamps are ISO
   8601 (`2026-10-13T12:00:00.123456Z`).  `identityLastSignInAt` is a
@@ -129,9 +149,6 @@ Fixes, checked against supabase-js 2.117.3:
   `Password`.
 * `js/supabase-miso.js` is a `js-sources` of the library, not only of the
   example app.
-* `Supabase.Miso.Core.runSupabaseUpdate` takes the table and
-  `[values, filters, options]`.
-* The README and example import supabase-js 2.117.3, not the latest.
 
 ## 0.1.0.0 -- YYYY-mm-dd
 
