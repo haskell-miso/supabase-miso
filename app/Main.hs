@@ -363,7 +363,7 @@ view_ m = H.main_ []
 -----------------------------------------------------------------------------
 signInView :: Model -> View () () Model Action
 signInView m = H.section_ []
-  [ H.form_ [ E.onSubmit SignIn ]
+  [ H.form_ [ P.class_ "sign-in", E.onSubmit SignIn ]
     [ H.input_
       [ P.type_ "email", P.placeholder_ "Email", P.autocomplete_ "email"
       , P.value_ (modelEmail m), E.onInput SetEmail
@@ -378,10 +378,10 @@ signInView m = H.section_ []
       ]
     ]
   , H.p_ [ P.class_ "or" ] [ "or" ]
-  , H.button_ [ E.onClick SendLink ] [ "Email me a sign-in link" ]
-  , H.button_ [ E.onClick WithGitHub ] [ "Continue with GitHub" ]
+  , H.button_ [ P.class_ "other", E.onClick SendLink ] [ "Email me a sign-in link" ]
+  , H.button_ [ P.class_ "other", E.onClick WithGitHub ] [ "Continue with GitHub" ]
   , H.p_ [ P.class_ "hint" ] [ "GitHub needs an OAuth app first: see the README." ]
-  , H.button_ [ E.onClick Anonymously ] [ "Try it without an account" ]
+  , H.button_ [ P.class_ "other", E.onClick Anonymously ] [ "Try it without an account" ]
   ]
 -----------------------------------------------------------------------------
 todosView :: Model -> User -> View () () Model Action
@@ -391,7 +391,7 @@ todosView m user = H.section_ []
     , if modelLive m then H.span_ [ P.class_ "live" ] [ "Live" ] else text ""
     , H.button_ [ E.onClick SignOut ] [ "Sign out" ]
     ]
-  , H.form_ [ P.class_ "row", E.onSubmit Add ]
+  , H.form_ [ P.class_ "row add", E.onSubmit Add ]
     [ H.input_
       [ P.placeholder_ "What needs doing?", P.autofocus_ True
       , P.value_ (modelTask m), E.onInput SetTask
