@@ -8,7 +8,7 @@
 -- level security keeps to their user.
 --
 -- static/index.html makes the client (globalThis.supabase), and
--- supabase/migrations has the table.
+-- tests/supabase/migrations has the table.
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------

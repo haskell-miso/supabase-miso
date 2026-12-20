@@ -661,9 +661,11 @@ authStateSub
   -> Sub model action
 authStateSub callback errorful sink = createSub acquire release sink
   where
+    -- at once, with no await: a Sub stopped while it awaited would not be
+    -- released, and its listener would stay
     acquire = do
       listener <- authListener callback errorful sink
-      runSteps [ Get "auth", method "onAuthStateChange" [listener] ] >>= \case
+      runStepsNow [ Get "auth", method "onAuthStateChange" [listener] ] >>= \case
         Left err -> do
           freeFunction (Function listener)
           sink (errorful err)
