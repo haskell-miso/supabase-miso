@@ -36,3 +36,6 @@ dist-mcabal/
 public/
 .mhscache
 .miso-build.log
+
+# miso docs
+docs/
