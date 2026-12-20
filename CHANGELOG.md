@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+Realtime and Edge Functions (#18):
+
+* `Supabase.Miso.Realtime`: `channelSub`, a channel as a `Sub`, with
+  listeners of Postgres changes (`Change`, its rows as `Value`s),
+  broadcasts, presence (sync, join, leave) and system messages; it reports
+  its `ChannelStatus`, and removes the channel when it stops.
+  `sendBroadcast`, `track` and `untrack` send on a subscribed channel (the
+  glue's `supabaseMiso.channel`, which reports a status other than `ok` as
+  an error).
+* `Supabase.Miso.Edge`: `invoke` and `invokeWith`.  An error answer of a
+  function has its status, and its body in `errDetails`.
+* `Core.callGlue` calls a function of the glue.
+* The tests cover them: changes of the todos table (in the
+  `supabase_realtime` publication), broadcast and presence, and an Edge
+  Function (`tests/supabase/functions/hello`).
+
 Auth (#18):
 
 * `authStateSub`, the auth state as a `Sub` (`createSub`): the event and

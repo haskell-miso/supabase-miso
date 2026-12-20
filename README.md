@@ -149,15 +149,16 @@ $ node run.mjs        # or: bun run.mjs
 
 #### Realtime
 
-- [ ] [Subscribe to channel](https://supabase.com/docs/reference/javascript/subscribe)
-- [ ] [Unsubscribe from a channel](https://supabase.com/docs/reference/javascript/removechannel)
+- [x] [Subscribe to channel](https://supabase.com/docs/reference/javascript/subscribe): `channelSub`, a `Sub`, with listeners of Postgres changes, broadcasts, presence and system messages
+- [x] [Unsubscribe from a channel](https://supabase.com/docs/reference/javascript/removechannel): when the `Sub` stops
+- [x] [Broadcast a message](https://supabase.com/docs/reference/javascript/broadcastmessage): `sendBroadcast`
+- [x] Presence: `track`, `untrack`
 - [ ] [Unsubscribe from all channels](https://supabase.com/docs/reference/javascript/removeallchannels)
 - [ ] [Retrieve all channels](https://supabase.com/docs/reference/javascript/getchannels)
-- [ ] [Broadcast a message](https://supabase.com/docs/reference/javascript/broadcastmessage)
 
 #### Edge
 
-- [ ] [Invoke a Supabase Edge Function](https://supabase.com/docs/reference/javascript/functions-invoke)
+- [x] [Invoke a Supabase Edge Function](https://supabase.com/docs/reference/javascript/functions-invoke): `invoke`, `invokeWith`
 
 #### Storage
 

@@ -31,6 +31,7 @@ module Supabase.Miso.Core
   , callSupabase_
   , callSupabaseWith
   , runSteps
+  , callGlue
   , Answer (..)
   , decodeJSVal
   ) where
@@ -100,8 +101,21 @@ data Answer
 runSteps :: [Step] -> IO (Either SupabaseError Answer)
 runSteps steps = do
   steps_ <- toJSVal =<< mapM stepJSVal steps
+  callGlue "run" [steps_]
+  where
+    stepJSVal = \case
+      Get name -> toJSVal [name]
+      Call name makeArgs -> do
+        name_ <- toJSVal name
+        args_ <- toJSVal =<< makeArgs
+        toJSVal [name_, args_]
+-----------------------------------------------------------------------------
+-- | Call a function of the glue (@supabaseMiso.run@, @supabaseMiso.channel@),
+-- and await its answer, @{ ok, data, count }@ or @{ ok: false, error }@.
+callGlue :: ToArgs args => MisoString -> args -> IO (Either SupabaseError Answer)
+callGlue name args = do
   glue <- jsg "supabaseMiso"
-  answer <- await =<< (glue # "run" $ [steps_])
+  answer <- await =<< (glue # name $ args)
   ok <- fromJSValUnchecked =<< answer ! "ok"
   if ok
     then do
@@ -115,13 +129,6 @@ runSteps steps = do
       pure $ Left $ case fromJSON err of
         Success e -> e
         Error msg -> supabaseError (ms msg)
-  where
-    stepJSVal = \case
-      Get name -> toJSVal [name]
-      Call name makeArgs -> do
-        name_ <- toJSVal name
-        args_ <- toJSVal =<< makeArgs
-        toJSVal [name_, args_]
 -----------------------------------------------------------------------------
 -- | Decode the data of an answer.
 decodeJSVal :: FromJSON a => JSVal -> IO (Either SupabaseError a)

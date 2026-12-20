@@ -16,6 +16,11 @@
 // network error), or a step that throws.  An answer that is not a promise
 // (getPublicUrl, onAuthStateChange) is read the same way.  The Haskell side
 // awaits it (Miso.DSL.await).
+//
+// supabaseMiso.channel(topic, name, args) calls a method of a realtime
+// channel a channelSub subscribed to (send, track, untrack), and answers as
+// run does: 'ok' is { ok: true }, another status ('timed out', 'error') an
+// error.  supabaseMiso.client() is the client, or throws.
 (function () {
   function client() {
     const c = globalThis["supabase"];
@@ -48,6 +53,16 @@
     return error;
   }
 
+  // The body of an Edge Function's error answer (its Response, the error's
+  // context), for the details: what the function said went wrong.
+  async function responseBody(e) {
+    try {
+      if (e && e.context && typeof e.context.clone === "function")
+        return await e.context.clone().text();
+    } catch (_) {}
+    return undefined;
+  }
+
   function settle(run) {
     let result;
     try {
@@ -56,16 +71,34 @@
       return Promise.resolve({ ok: false, error: toError(e) });
     }
     return Promise.resolve(result).then(
-      (answer) =>
-        answer && answer.error
-          ? { ok: false, error: toError(answer.error, answer) }
-          : {
-              ok: true,
-              data: answer && answer.data !== undefined ? answer.data : null,
-              count: answer && typeof answer.count === "number" ? answer.count : null,
-            },
+      async (answer) => {
+        if (answer && answer.error) {
+          const error = toError(answer.error, answer);
+          if (error.details === undefined) {
+            const body = await responseBody(answer.error);
+            if (body) error.details = body;
+          }
+          return { ok: false, error };
+        }
+        return {
+          ok: true,
+          data: answer && answer.data !== undefined ? answer.data : null,
+          count: answer && typeof answer.count === "number" ? answer.count : null,
+        };
+      },
       (e) => ({ ok: false, error: toError(e) })
     );
+  }
+
+  async function onChannel(topic, name, args) {
+    const channel = client()
+      .getChannels()
+      .find((c) => c.topic === "realtime:" + topic);
+    if (!channel)
+      throw new Error(`no channel ${topic}: subscribe to it with channelSub first`);
+    const status = await channel[name](...args);
+    if (status !== "ok") throw new Error(`${name} on the channel ${topic}: ${status}`);
+    return { data: null };
   }
 
   function walk(steps) {
@@ -76,5 +109,7 @@
 
   globalThis["supabaseMiso"] = {
     run: (steps) => settle(() => walk(steps)),
+    channel: (topic, name, args) => settle(() => onChannel(topic, name, args)),
+    client,
   };
 })();
