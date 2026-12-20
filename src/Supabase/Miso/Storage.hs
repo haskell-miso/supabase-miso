@@ -41,7 +41,6 @@ import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
 import           Miso hiding ((<#), offset)
 import           Miso.JSON
-import           Miso.FFI
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Core
 -----------------------------------------------------------------------------
@@ -67,15 +66,11 @@ createBucket
   -> BucketOptions
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-createBucket args bucketOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  bucketOptions_ <- toJSVal bucketOptions
-  runSupabase "storage" "createBucket" [args_, bucketOptions_] successful_ errorful_
+createBucket args bucketOptions =
+  callSupabase [ Get "storage", method "createBucket" (args, bucketOptions) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-getbucket
 getBucket
@@ -83,26 +78,21 @@ getBucket
   -- ^ Bucket identifier
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-getBucket args successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  runSupabase "storage" "getBucket" [args_] successful_ errorful_
+getBucket args =
+  callSupabase [ Get "storage", method "getBucket" [args] ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-listbuckets
 listBuckets
   :: ([Value] -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-listBuckets successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  runSupabase "storage" "listBuckets" emptyArgs successful_ errorful_
+listBuckets =
+  callSupabase [ Get "storage", method "listBuckets" () ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-updatebucket
 updateBucket
@@ -111,15 +101,11 @@ updateBucket
   -> BucketOptions
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-updateBucket args bucketOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  bucketOptions_ <- toJSVal bucketOptions
-  runSupabase "storage" "updateBucket" [args_, bucketOptions_] successful_ errorful_
+updateBucket args bucketOptions =
+  callSupabase [ Get "storage", method "updateBucket" (args, bucketOptions) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-deletebucket
 deleteBucket
@@ -127,14 +113,11 @@ deleteBucket
   -- ^ Bucket identifier
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-deleteBucket args successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  runSupabase "storage" "deleteBucket" [args_] successful_ errorful_
+deleteBucket args =
+  callSupabase [ Get "storage", method "deleteBucket" [args] ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-emptybucket
 emptyBucket
@@ -142,14 +125,11 @@ emptyBucket
   -- ^ Bucket identifier
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-emptyBucket args successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  runSupabase "storage" "emptyBucket" [args_] successful_ errorful_
+emptyBucket args =
+  callSupabase [ Get "storage", method "emptyBucket" [args] ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-uploadfile
 uploadFile
@@ -163,16 +143,11 @@ uploadFile
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-uploadFile bucket fileName file options successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  options_ <- toJSVal options
-  file_ <- toJSVal file
-  fileName_ <- toJSVal fileName
-  runSupabaseFrom "storage" bucket "upload" [fileName_, file_, options_] successful_ errorful_
+uploadFile bucket fileName file options =
+  callSupabase [ Get "storage", method "from" [bucket], method "upload" (fileName, file, options) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-downloadfile
 downloadFile
@@ -184,15 +159,12 @@ downloadFile
   -- ^ Options
   -> (File -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Errorful
   -> Effect parent props model action
-downloadFile bucket fileName opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallbackFile sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  fileName_ <- toJSVal fileName
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "download" [fileName_, opts_] successful_ errorful_
+downloadFile bucket fileName opts successful =
+  callSupabaseWith [ Get "storage", method "from" [bucket], method "download" (fileName, opts) ]
+    (\answer -> Right . successful <$> fromJSValUnchecked (answerData answer))
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-list
 data SortBy = SortBy
@@ -259,15 +231,11 @@ listAllFiles
   -- ^ Options
   -> ([Value] -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Errorful
   -> Effect parent props model action
-listAllFiles bucket fileName options successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  options_ <- toJSVal options
-  fileName_ <- toJSVal fileName
-  runSupabaseFrom "storage" bucket "list" [fileName_, options_] successful_ errorful_
+listAllFiles bucket fileName options =
+  callSupabase [ Get "storage", method "from" [bucket], method "list" (fileName, options) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-list
 replaceFile
@@ -281,16 +249,11 @@ replaceFile
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-replaceFile bucket fileName file options successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  options_ <- toJSVal options
-  file_ <- toJSVal file
-  fileName_ <- toJSVal fileName
-  runSupabaseFrom "storage" bucket "update" [fileName_, file_, options_] successful_ errorful_
+replaceFile bucket fileName file options =
+  callSupabase [ Get "storage", method "from" [bucket], method "update" (fileName, file, options) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-move
 moveFile
@@ -304,16 +267,11 @@ moveFile
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-moveFile bucket target destination opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  target_ <- toJSVal target
-  destination_ <- toJSVal destination
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "move" [target_, destination_, opts_] successful_ errorful_
+moveFile bucket target destination opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "move" (target, destination, opts) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-copy
 copyFile
@@ -327,16 +285,11 @@ copyFile
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-copyFile bucket target destination opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  target_ <- toJSVal target
-  destination_ <- toJSVal destination
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "copy" [target_, destination_, opts_] successful_ errorful_
+copyFile bucket target destination opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "copy" (target, destination, opts) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-remove
 deleteFiles
@@ -346,14 +299,11 @@ deleteFiles
   -- ^ Files to remove
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-deleteFiles bucket files successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  files_ <- toJSVal files
-  runSupabaseFrom "storage" bucket "remove" [files_] successful_ errorful_
+deleteFiles bucket files =
+  callSupabase [ Get "storage", method "from" [bucket], method "remove" [files] ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-createsignedurl
 createSignedUrl
@@ -365,15 +315,11 @@ createSignedUrl
   -- ^ Expiration time
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-createSignedUrl bucket file expiry successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  file_ <- toJSVal file
-  expiry_ <- toJSVal expiry
-  runSupabaseFrom "storage" bucket "createSignedUrl" [file_, expiry_] successful_ errorful_
+createSignedUrl bucket file expiry =
+  callSupabase [ Get "storage", method "from" [bucket], method "createSignedUrl" (file, expiry) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-createsignedurls
 createSignedUrls
@@ -385,15 +331,11 @@ createSignedUrls
   -- ^ Expiration time
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-createSignedUrls bucket files expiry successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  files_ <- toJSVal files
-  expiry_ <- toJSVal expiry
-  runSupabaseFrom "storage" bucket "createSignedUrls" [files_, expiry_] successful_ errorful_
+createSignedUrls bucket files expiry =
+  callSupabase [ Get "storage", method "from" [bucket], method "createSignedUrls" (files, expiry) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl
 createSignedUploadUrl
@@ -405,15 +347,11 @@ createSignedUploadUrl
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-createSignedUploadUrl bucket file opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  file_ <- toJSVal file
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "createSignedUploadUrl" [file_, opts_] successful_ errorful_
+createSignedUploadUrl bucket file opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "createSignedUploadUrl" (file, opts) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-uploadtosignedurl
 uploadToSignedUrl
@@ -429,17 +367,11 @@ uploadToSignedUrl
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-uploadToSignedUrl bucket fileName token file opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  fileName_ <- toJSVal fileName
-  token_ <- toJSVal token
-  file_ <- toJSVal file
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "uploadToSignedUrl" [fileName_, token_, file_, opts_] successful_ errorful_
+uploadToSignedUrl bucket fileName token file opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "uploadToSignedUrl" (fileName, token, file, opts) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/storage-from-getpublicurl
 getPublicUrl
@@ -451,13 +383,9 @@ getPublicUrl
   -- ^ Options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
+  -> (SupabaseError -> action)
   -- ^ Error case
   -> Effect parent props model action
-getPublicUrl bucket fileName opts successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  fileName_ <- toJSVal fileName
-  opts_ <- toJSVal opts
-  runSupabaseFrom "storage" bucket "getPublicUrl" [fileName_, opts_] successful_ errorful_
+getPublicUrl bucket fileName opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "getPublicUrl" (fileName, opts) ]
 -----------------------------------------------------------------------------

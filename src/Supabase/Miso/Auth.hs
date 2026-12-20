@@ -23,7 +23,6 @@ module Supabase.Miso.Auth
   , SignUpEmail          (..)
   , AppMetadata          (..)
   , SignUpChannel        (..)
-  , AuthResponse         (..)
   , SignUpEmailOptions   (..)
   , SignUpPhoneOptions   (..)
   , SignInCredentials    (..)
@@ -234,108 +233,86 @@ instance ToJSVal SignUpPhone where
         set "options" opts_ o
       toJSVal o
 -----------------------------------------------------------------------------
-data SupabaseResult
-  = SupabaseResult
-  { supabaseData :: Value
-  , supabaseError :: Value
-  } deriving (Show, Eq)
------------------------------------------------------------------------------
 signUpEmail
   :: SignUpEmail
   -- ^ SignUp options
-  -> (AuthResponse -> action)
-  -- ^ Response
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (AuthData -> action)
+  -- ^ Successful: the user, and the session (none until the email is
+  -- confirmed, when the project asks for that)
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-signUpEmail args successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  runSupabase "auth" "signUp" [args] successful_ errorful_
+signUpEmail args = callSupabase [ Get "auth", method "signUp" [args] ]
 -----------------------------------------------------------------------------
 signUpPhone
   :: SignUpPhone
   -- ^ SignUp options
-  -> (AuthResponse -> action)
-  -- ^ Response
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (AuthData -> action)
+  -- ^ Successful: the user, and the session (none until the phone is
+  -- confirmed, when the project asks for that)
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-signUpPhone args successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  runSupabase "auth" "signUp" [args] successful_ errorful_
+signUpPhone args = callSupabase [ Get "auth", method "signUp" [args] ]
 -----------------------------------------------------------------------------
 signInWithPassword
   :: SignInCredentials
   -- ^ Sign in credentials (email and password)
-  -> (AuthResponse -> action)
-  -- ^ Success callback
-  -> (MisoString -> action)
-  -- ^ Error callback
+  -> (AuthData -> action)
+  -- ^ Successful: the user and the session
+  -> (SupabaseError -> action)
+  -- ^ Errorful (code @invalid_credentials@, @email_not_confirmed@, ...)
   -> Effect parent props model action
-signInWithPassword credentials successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  runSupabase "auth" "signInWithPassword" [credentials] successful_ errorful_
+signInWithPassword credentials = callSupabase [ Get "auth", method "signInWithPassword" [credentials] ]
 -----------------------------------------------------------------------------
 signOut
   :: SignOutOptions
   -- ^ Sign out options (optional scope)
-  -> (Value -> action)
-  -- ^ Success callback
-  -> (MisoString -> action)
-  -- ^ Error callback
+  -> action
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-signOut options successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  runSupabase "auth" "signOut" [options] successful_ errorful_
+signOut options = callSupabase_ [ Get "auth", method "signOut" [options] ]
 -----------------------------------------------------------------------------
 resetPasswordForEmail
   :: Email
   -- ^ User's email address
   -> ResetPasswordOptions
   -- ^ Password reset options (redirectTo, captchaToken)
-  -> (Value -> action)
-  -- ^ Success callback
-  -> (MisoString -> action)
-  -- ^ Error callback
+  -> action
+  -- ^ Successful: the email is sent
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-resetPasswordForEmail email options successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  emailVal <- toJSVal email
-  optionsVal <- toJSVal options
-  runSupabase "auth" "resetPasswordForEmail" [emailVal, optionsVal] successful_ errorful_
+resetPasswordForEmail email options =
+  callSupabase_ [ Get "auth", method "resetPasswordForEmail" (email, options) ]
 -----------------------------------------------------------------------------
 onAuthStateChange
   :: (AuthChangeEvent -> Maybe Session -> action)
-  -- ^ Callback function invoked on auth state changes
+  -- ^ Called on every change of the auth state: the event, and the session
+  -- (none when signed out)
   -> (Subscription -> action)
-  -- ^ Success callback with subscription object
-  -> (MisoString -> action)
-  -- ^ Error callback
+  -- ^ Successful: the subscription ('subUnsubscribe' stops it)
+  -> (SupabaseError -> action)
+  -- ^ Errorful, also when a session cannot be decoded
   -> Effect parent props model action
 onAuthStateChange callback successful errorful = withSink $ \sink -> do
-  -- Wrap the callback to parse the event string and session
-  let wrappedCallback eventStr sessionMaybe = 
-        let parsedSession = case sessionMaybe of
-              Nothing -> Nothing
-              Just val -> case fromJSON val of
-                Success sess -> Just sess
-                Error _ -> Nothing
-        in callback (parseAuthChangeEvent eventStr) parsedSession
-  callback_ <- authStateChangeCallback sink wrappedCallback
-  successful_ <- subscriptionCallback sink (successful . Subscription)
-  errorful_ <- errorCallback sink errorful
-  runSupabase "auth" "onAuthStateChange" [callback_] successful_ errorful_
------------------------------------------------------------------------------
-data AuthResponse
-  = AuthResponse
-  { arData  :: AuthData
-  , arError :: Maybe Value
-  } deriving (Show)
+  listener <- syncCallback2 $ \event_ session_ -> do
+    eventName <- fromJSValUnchecked event_
+    session <- fromJSValUnchecked session_
+    case fromJSON session of
+      Success s -> sink (callback (parseAuthChangeEvent eventName) s)
+      Error msg -> sink (errorful (supabaseError ("supabase-miso could not decode the session: " <> ms msg)))
+  runSteps [ Get "auth", method "onAuthStateChange" [listener] ] >>= \case
+    Left err -> do
+      freeFunction (Function listener)
+      sink (errorful err)
+    Right answer -> do
+      subscription <- answerData answer ! "subscription"
+      sink $ successful $ Subscription $ do
+        _ <- subscription # "unsubscribe" $ ()
+        freeFunction (Function listener)
 -----------------------------------------------------------------------------
 data AuthData
   = AuthData
@@ -397,16 +374,6 @@ data Session
   , sessionUser         :: User
   } deriving (Show)
 -----------------------------------------------------------------------------
--- | supabase.js answers { data: { user, session }, error }; the success
--- callback gets the data, { user, session }.  An object with a "data" field
--- (the whole answer) is read too.
-instance FromJSON AuthResponse where
-  parseJSON = withObject "AuthResponse" $ \v -> do
-    whole <- v .:? "data"
-    case whole of
-      Just authData -> AuthResponse authData <$> v .:? "error"
-      Nothing -> AuthResponse <$> parseJSON (Miso.JSON.Object v) <*> pure Nothing
------------------------------------------------------------------------------
 instance FromJSON AuthData where
   parseJSON = withObject "AuthData" $ \v ->
     AuthData
@@ -424,12 +391,12 @@ instance FromJSON User where
       <*> v .:? "email" .!= ""
       <*> v .:? "email_confirmed_at"
       <*> v .:? "phone" .!= ""
-      <*> v .:? "last_sign_in_at"
+      <*> (traverse timestamp =<< v .:? "last_sign_in_at")
       <*> v .:? "app_metadata" .!= AppMetadata "" []
       <*> v .:? "user_metadata" .!= M.empty
       <*> v .:? "identities" .!= []
-      <*> v .: "created_at"
-      <*> v .: "updated_at"
+      <*> (timestamp =<< v .: "created_at")
+      <*> (timestamp =<< v .: "updated_at")
 -----------------------------------------------------------------------------
 instance FromJSON AppMetadata where
   parseJSON = withObject "AppMetadata" $ \v ->
@@ -445,9 +412,9 @@ instance FromJSON Identity where
       <*> v .: "user_id"
       <*> v .: "identity_data"
       <*> v .: "provider"
-      <*> v .:? "last_sign_in_at"
-      <*> v .: "created_at"
-      <*> v .: "updated_at"
+      <*> (traverse timestamp =<< v .:? "last_sign_in_at")
+      <*> (timestamp =<< v .: "created_at")
+      <*> (timestamp =<< v .: "updated_at")
       <*> v .:? "email" .!= ""
 -----------------------------------------------------------------------------
 instance FromJSON IdentityData where
@@ -468,12 +435,6 @@ instance FromJSON Session where
       <*> v .: "refresh_token"
       <*> v .: "user"
 -----------------------------------------------------------------------------
-instance ToJSON AuthResponse where
-  toJSON (AuthResponse data_ error_) = object
-    [ "data" .= data_
-    , "error" .= error_
-    ]
------------------------------------------------------------------------------
 instance ToJSON AuthData where
   toJSON (AuthData user session) = object
     [ "user" .= user
@@ -488,12 +449,12 @@ instance ToJSON User where
     , "email"              .= userEmail
     , "email_confirmed_at" .= userEmailConfirmedAt
     , "phone"              .= userPhone
-    , "last_sign_in_at"    .= userLastSignInAt
+    , "last_sign_in_at"    .= fmap formatTimestamp userLastSignInAt
     , "app_metadata"       .= userAppMetadata
     , "user_metadata"      .= userUserMetadata
     , "identities"         .= userIdentities
-    , "created_at"         .= userCreatedAt
-    , "updated_at"         .= userUpdatedAt
+    , "created_at"         .= formatTimestamp userCreatedAt
+    , "updated_at"         .= formatTimestamp userUpdatedAt
     ]
 -----------------------------------------------------------------------------
 instance ToJSON AppMetadata where
@@ -509,9 +470,9 @@ instance ToJSON Identity where
     , "user_id"         .= identityUserId
     , "identity_data"   .= identityIdentityData
     , "provider"        .= identityProvider
-    , "last_sign_in_at" .= identityLastSignInAt
-    , "created_at"      .= identityCreatedAt
-    , "updated_at"      .= identityUpdatedAt
+    , "last_sign_in_at" .= fmap formatTimestamp identityLastSignInAt
+    , "created_at"      .= formatTimestamp identityCreatedAt
+    , "updated_at"      .= formatTimestamp identityUpdatedAt
     , "email"           .= identityEmail
     ]
 -----------------------------------------------------------------------------
@@ -535,13 +496,13 @@ instance ToJSON Session where
 -----------------------------------------------------------------------------
 -- | Timestamps are ISO 8601, as Supabase writes them:
 -- 2026-10-13T12:00:00.123456Z, or with an offset (+00:00).
-instance ToJSON UTCTime where
-  toJSON = String . ms . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ"
+timestamp :: MisoString -> Parser UTCTime
+timestamp t =
+  let str = fromMisoString t
+      utc = parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" str
+      zoned = zonedTimeToUTC <$> parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q%Ez" str
+  in  maybe (fail ("not an ISO 8601 time: " ++ str)) pure (utc <|> zoned)
 -----------------------------------------------------------------------------
-instance FromJSON UTCTime where
-  parseJSON = withText "UTCTime" $ \t ->
-    let s = fromMisoString t
-        utc = parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" s
-        zoned = zonedTimeToUTC <$> parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q%Ez" s
-    in  maybe (fail ("not an ISO 8601 time: " ++ s)) pure (utc <|> zoned)
+formatTimestamp :: UTCTime -> MisoString
+formatTimestamp = ms . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ"
 -----------------------------------------------------------------------------

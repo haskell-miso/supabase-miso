@@ -9,7 +9,22 @@ A [Haskell](https://haskell.org) [miso](https://haskell-miso.org) client library
 
 ### Usage
 
-For local development with [miso](https://github.com/dmjio/miso) you can include [supabase](https://github.com/supabase) as a JavaScript module.
+The library calls [supabase-js](https://github.com/supabase/supabase-js) through `globalThis.supabase`, a client the page makes before the app starts. Load supabase-js, and make the client, in the page's `index.html`, before the app's script:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+<script>
+  globalThis.supabase = supabase.createClient(
+    "https://<project-ref>.supabase.co",
+    "sb_publishable_..." // Project Settings > API Keys
+  );
+</script>
+<script src="index.js"></script>
+```
+
+The publishable key is the one for browsers: [row level security](https://supabase.com/docs/guides/database/postgres/row-level-security) decides what it may read and write. The secret key must not be in a page. (A legacy `anon` key works too, until Supabase retires those keys.)
+
+The library's glue, `js/supabase-miso.js`, is a `js-sources` of the library: the miso tool and GHC's JavaScript backend put it in the app. With GHC's WebAssembly backend, load it in the page too, before the app.
 
 ```haskell
 -----------------------------------------------------------------------------
@@ -18,42 +33,45 @@ For local development with [miso](https://github.com/dmjio/miso) you can include
 -----------------------------------------------------------------------------
 module Main (main) where
 -----------------------------------------------------------------------------
+import Miso
 import Supabase.Miso.Auth
+import Supabase.Miso.Core (SupabaseError (..))
 -----------------------------------------------------------------------------
 main :: IO ()
-main = run $ startApp myComponent
-  { scripts =
-     [ Module
-        """
-        import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm'
-        const supabase = createClient('https://<app-id>.supabase.co', '<anon-key>');
-        globalThis['supabase'] = supabase;
-        console.log('Supabase Instance: ', supabase)
-        """
-     ]
-  }
+main = startApp defaultEvents app
+-----------------------------------------------------------------------------
+app :: App () Action
+app = component () update (\() -> "...")
 -----------------------------------------------------------------------------
 data Action
-  = SuccessfullyRegistered AuthResponse
-  | ErrorRegistering MisoString
-  | NewUserWithEmail SignUpEmail
-  | NewUserWithPhone SignUpPhone
-  deriving (Show, Eq)
+  = SignUp SignUpEmail
+  | SignedUp AuthData
+  | Failed SupabaseError
 -----------------------------------------------------------------------------
-update :: Action -> Effect parent model Action
+update :: Action -> Effect parent props model Action
 update = \case
-  SuccessfullyRegistered response ->
-    io_ $ do
-      consoleLog "success"
-      consoleLog $ ms (show response)
-  ErrorRegistering errorMessage ->
-    io_ (consoleError errorMessage)
-  NewUserWithEmail email ->
-    signUpEmail email SuccessfullyRegistered ErrorRegistering
-  NewUserWithPhone phone ->
-    signUpPhone email SuccessfullyRegistered ErrorRegistering
+  SignUp form ->
+    signUpEmail form SignedUp Failed
+  SignedUp authData ->
+    io_ (consoleLog ("signed up: " <> userEmail (adUser authData)))
+  Failed err ->
+    io_ (consoleError (errMessage err))
 -----------------------------------------------------------------------------
 ```
+
+### Errors
+
+Every function takes a callback for its error, a `SupabaseError` (from `Supabase.Miso.Core`): its `errMessage`, and the `errCode`, `errStatus`, `errDetails` and `errHint` that supabase-js gives. An auth error has a code such as `invalid_credentials`, `email_not_confirmed` or `user_already_exists`, and the HTTP status; a database error has the Postgres code (`23505` for a duplicate key, `42501` for row level security), with details and a hint; a network error has only a message.
+
+```haskell
+signInWithPassword credentials SignedIn $ \err ->
+  case errCode err of
+    Just "invalid_credentials" -> WrongPassword
+    Just "email_not_confirmed" -> ConfirmEmailFirst
+    _ -> Failed (errMessage err)
+```
+
+A function this library does not have yet can be called with `callSupabase` and the steps from the client to it: `supabase.auth.getUser()` is `callSupabase [ Get "auth", method "getUser" () ]`.
 
 ### Build
 
@@ -75,6 +93,17 @@ dependencies:
   - name: supabase-miso
     git: https://github.com/haskell-miso/supabase-miso
     rev: <a commit>
+```
+
+### Tests
+
+`tests/` has integration tests, which run the library in a browser against a local Supabase ([Docker](https://www.docker.com) and the [Supabase CLI](https://supabase.com/docs/guides/local-development)): a miso app (`tests/app/Main.hs`) that depends on the library, and `tests/run.mjs`, which serves it, opens it in a headless Chrome, and prints the results.
+
+```bash
+$ cd tests
+$ supabase start      # the schema is in tests/supabase/migrations
+$ miso build
+$ node run.mjs        # or: bun run.mjs
 ```
 
 ### API Coverage

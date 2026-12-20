@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+Errors, and how calls are made (#18):
+
+* Breaking: every error callback gets a `SupabaseError` (`Supabase.Miso.Core`)
+  instead of a message: `errMessage`, and the `errCode`, `errStatus`,
+  `errDetails` and `errHint` supabase-js gives (`invalid_credentials`,
+  `23505`, ...).
+* Breaking: a call is a list of `Step`s from the client, which the glue runs
+  (`supabaseMiso.run`) and `runSteps` awaits (`Miso.DSL.await`): no callbacks
+  are made for it, so none are left to free.  `callSupabase`,
+  `callSupabase_` and `callSupabaseWith` make an effect of one; a method the
+  library does not have yet can be called with them.  `runSupabase`,
+  `runSupabaseFrom`, `runSupabaseQuery`, `runSupabaseSelect`,
+  `runSupabaseUpdate`, `runSupabaseDelete`, `emptyArgs`, `successCallback`,
+  `successCallbackFile`, `errorCallback`, `authStateChangeCallback` and
+  `subscriptionCallback` are gone.
+* Breaking: `signUpEmail`, `signUpPhone` and `signInWithPassword` answer
+  `AuthData` (`AuthResponse`, whose `arError` was always `Nothing`, is
+  gone); `signOut` and `resetPasswordForEmail` take an action, not a
+  function of the (null) data.
+* `onAuthStateChange` reports a session it cannot decode as an error (it
+  called back with `Nothing`, as when signed out), and its subscription's
+  `subUnsubscribe` frees the listener.
+* The glue says so when `globalThis.supabase` is not a client.
+* No orphan `ToJSON` / `FromJSON UTCTime` instances; `SupabaseResult`, which
+  was not used, is gone.
+* The README makes the client in the page (`index.html`), with supabase-js
+  2.120.1 and a publishable key, before the app starts: `scripts` loads a
+  module after the app has started.  The example app does the same.
+* Integration tests (`tests/`): a miso app that runs the library against a
+  local Supabase, in a headless Chrome (`tests/run.mjs`), and a CI job.
+
 Fixes, checked against supabase-js 2.117.3:
 
 * Every call reports back: the success callback gets the data also when it
