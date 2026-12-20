@@ -31,6 +31,8 @@ import           Miso.String (MisoString, fromMisoString, ms)
 import           Supabase.Miso.Auth
 import           Supabase.Miso.Core
 import qualified Supabase.Miso.Database as DB
+import           Supabase.Miso.Edge
+import           Supabase.Miso.Realtime
 import           Supabase.Miso.Storage
 -----------------------------------------------------------------------------
 main :: IO ()
@@ -169,6 +171,12 @@ fetchJSON url = do
   window <- jsg "window"
   response <- await =<< (window # "fetch" $ [url])
   fromJSValUnchecked =<< await =<< (response # "json" $ ())
+-----------------------------------------------------------------------------
+-- | Report, then stop the test's Sub.
+finish :: MisoString -> Action -> Action
+finish key report = Then $ do
+  io (pure report)
+  stopSub key
 -----------------------------------------------------------------------------
 -- | A field of an object.
 field :: MisoString -> Value -> Result Value
@@ -448,6 +456,119 @@ tests rid =
           (k . failWith))
         (k . failWith)
     )
+  , ( "realtime: sign in again", \k ->
+      signInWithPassword (SignInCredentials (Email email) (Password password))
+        (\_ -> k (Right email))
+        (k . failWith)
+    )
+  , ( "realtime: postgres changes", \k ->
+      startSub ("changes" :: MisoString) $
+        channelSub ("todos-" <> rid) defaultChannelOptions
+          [ OnPostgresChanges (postgresChanges "todos") { pgFilter = Just ("task=eq." <> live) } $ \change ->
+              finish "changes" $ k $
+                expect (changeEvent change == InsertEvent && field "task" (changeNew change) == Success (String live))
+                  (encode (changeNew change))
+            -- changes are heard once the server says so
+          , OnSystem $ \message ->
+              if field "extension" message == Success (String "postgres_changes")
+                   && field "status" message == Success (String "ok")
+                then Then $ DB.runQuery_ (DB.from "todos" & DB.insert (object [ "task" .= live ])) Ignore (k . failWith)
+                else Ignore
+          ]
+          (\case
+             ChannelSubscribed -> Ignore
+             status -> k (Left (ms (show status))))
+    )
+  , ( "realtime: broadcast", \k ->
+      startSub ("broadcast" :: MisoString) $
+        channelSub room defaultChannelOptions { chBroadcastSelf = True }
+          [ OnBroadcast "ping" $ \payload ->
+              finish "broadcast" $ k (expect (field "n" payload == Success (Number 1)) (encode payload))
+          ]
+          (\case
+             ChannelSubscribed -> Then $ sendBroadcast room "ping" (object [ "n" .= (1 :: Int) ]) Ignore (k . failWith)
+             status -> k (Left (ms (show status))))
+    )
+  , ( "realtime: presence", \k ->
+      startSub ("presence" :: MisoString) $
+        channelSub lobby defaultChannelOptions { chPresenceKey = Just "ada" }
+          [ OnPresenceSync $ \state ->
+              case M.lookup "ada" state of
+                Just (ada : _) | field "name" ada == Success (String "Ada") ->
+                  finish "presence" $ k (Right (encode ada))
+                _ -> Ignore
+          ]
+          (\case
+             ChannelSubscribed -> Then $ track lobby (object [ "name" .= ("Ada" :: MisoString) ]) Ignore (k . failWith)
+             status -> k (Left (ms (show status))))
+    )
+  , ( "realtime: sendBroadcast with no channelSub is an error", \k ->
+      sendBroadcast ("nowhere-" <> rid) "ping" Null
+        (k (Left "sent"))
+        (\e -> k (expect ("no channel" `isInfixOf` fromMisoString (errMessage e)) (errMessage e)))
+    )
+  , ( "realtime: a second channelSub of the same name is an error", \k ->
+      startSub ("dup1" :: MisoString) $
+        channelSub "dup" defaultChannelOptions []
+          (\case
+             ChannelSubscribed -> Then $
+               startSub ("dup2" :: MisoString) $
+                 channelSub "dup" defaultChannelOptions []
+                   (\status -> Then $ do
+                      io $ pure $ k $ case status of
+                        ChannelError e -> expect ("open already" `isInfixOf` fromMisoString e) e
+                        _ -> Left (ms (show status))
+                      stopSub ("dup2" :: MisoString)
+                      stopSub ("dup1" :: MisoString))
+             status -> finish "dup1" (k (Left (ms (show status)))))
+    )
+  , ( "realtime: a channelSub stopped and started again subscribes", \k ->
+      startSub ("again1" :: MisoString) $
+        channelSub "again" defaultChannelOptions []
+          (\case
+             ChannelSubscribed -> Then $ do
+               stopSub ("again1" :: MisoString)
+               startSub ("again2" :: MisoString) $
+                 channelSub "again" defaultChannelOptions []
+                   (\case
+                      ChannelSubscribed -> finish "again2" (k (Right "subscribed again"))
+                      status -> finish "again2" (k (Left (ms (show status)))))
+             status -> finish "again1" (k (Left (ms (show status)))))
+    )
+  , ( "realtime: stopSub removes the channels", \k ->
+      withSink $ \sink -> do
+        let go :: Int -> IO ()
+            go n = do
+              client <- jsg "supabase"
+              channels <- fromJSValUnchecked =<< (client # "getChannels" $ ()) ! "length"
+              if channels == (0 :: Int) || n == 0
+                then sink (k (expect (channels == 0) (ms (show channels) <> " channels")))
+                else threadDelay 250000 >> go (n - 1)
+        go 40
+    )
+  , ( "edge: invoke a function", \k ->
+      invoke "hello" (object [ "name" .= ("miso" :: MisoString) ])
+        (\v -> k (expect (field "message" v == Success (String "Hello, miso!")) (encode v)))
+        (k . failWith)
+    )
+  , ( "edge: a string body is sent as JSON", \k ->
+      invoke "hello" ("ada" :: MisoString)
+        (\v -> k (expect (field "message" v == Success (String "Hello, ada!")) (encode v)))
+        (k . failWith)
+    )
+  , ( "edge: a body with a content-type header (lower case) is JSON", \k ->
+      invokeWith "hello" defaultInvokeOptions
+        { ivBody = Just (object [ "name" .= ("grace" :: MisoString) ])
+        , ivHeaders = [ ("content-type", "application/json") ]
+        }
+        (\v -> k (expect (field "message" v == Success (String "Hello, grace!")) (encode v)))
+        (k . failWith)
+    )
+  , ( "edge: a function's error status, and what it answered", \k ->
+      invoke "hello" (object [])
+        (\v -> k (Left (encode (v :: Value))))
+        (\e -> k (expect (errStatus e == Just 400 && maybe False (isInfixOf "no name" . fromMisoString) (errDetails e)) (showError e)))
+    )
   ]
   where
     email = "test-" <> rid <> "@example.com"
@@ -456,6 +577,9 @@ tests rid =
     -- a new phone each run, and the test number of supabase/config.toml
     phone = "1555" <> ms (reverse (take 7 (reverse (fromMisoString rid :: String))))
     testPhone = "4152127777"
+    live = "live-" <> rid
+    room = "room-" <> rid
+    lobby = "lobby-" <> rid
     [a, b, c, d] = [ t <> "-" <> rid | t <- ["a", "b", "c", "d"] ]
     path = rid <> "/hello.txt"
     isUrl = \case

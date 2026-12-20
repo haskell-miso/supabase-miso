@@ -38,3 +38,6 @@ create function public.todos_count(done boolean) returns bigint
   as $$ select count(*) from public.todos where is_complete = done $$;
 
 grant execute on function public.todos_count(boolean) to authenticated;
+
+-- Realtime: the todos' changes (row level security chooses who hears them).
+alter publication supabase_realtime add table public.todos;

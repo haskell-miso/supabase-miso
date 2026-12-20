@@ -13,6 +13,16 @@ This document provides examples of how to use the database and authentication fu
 - [Anonymous users](#anonymous-users)
 - [The user and the session](#the-user-and-the-session)
 
+### Realtime
+
+- [Postgres changes](#postgres-changes)
+- [Broadcast](#broadcast)
+- [Presence](#presence)
+
+### Edge Functions
+
+- [Invoke a function](#invoke-a-function)
+
 ### Database
 
 - [Select](#select)
@@ -135,6 +145,103 @@ resetPasswordForEmail (Email email) defaultResetPasswordOptions { rpoRedirectTo 
 
 signOut defaultSignOutOptions Ignore Failed              -- this browser
 signOut (SignOutOptions (Just Global)) Ignore Failed     -- every session of the user
+```
+
+---
+
+## Realtime
+
+`Supabase.Miso.Realtime` makes a channel a `Sub`: `channelSub` subscribes with its listeners, reports its state, and removes the channel when the component unmounts (or `stopSub`). A channel has one `channelSub`, with all its listeners: realtime-js takes them before it subscribes.
+
+### Postgres changes
+
+The table must be in the `supabase_realtime` publication, and row level security chooses the rows a user hears of:
+
+```sql
+alter publication supabase_realtime add table public.todos;
+```
+
+```haskell
+import Supabase.Miso.Realtime
+
+data Action = TodoChanged Change | ChannelChanged ChannelStatus | ...
+
+app = (component model update_ view_)
+  { subs =
+      [ channelSub "todos" defaultChannelOptions
+          [ OnPostgresChanges (postgresChanges "todos") TodoChanged ]
+          ChannelChanged
+      ]
+  }
+
+update_ (TodoChanged change) =
+  case (changeEvent change, fromJSON (changeNew change)) of
+    (InsertEvent, Success todo) -> modify (\m -> m { todos = todos m ++ [todo] })
+    (UpdateEvent, Success todo) -> modify (replaceTodo todo)
+    (DeleteEvent, _) -> ...   -- changeOld has the primary key
+    _ -> pure ()
+```
+
+Only some changes, of some rows:
+
+```haskell
+OnPostgresChanges (postgresChanges "todos") { pgEvent = InsertEvent, pgFilter = Just "list_id=eq.7" } TodoAdded
+```
+
+`ChannelSubscribed` can come before the server hears the table's changes: an `OnSystem` listener hears its message (`extension` `"postgres_changes"`, `status` `"ok"`), after which a refetch misses nothing.
+
+### Broadcast
+
+Clients of a channel with the same name hear each other's broadcasts (and their own, with `chBroadcastSelf`):
+
+```haskell
+channelSub "room-1" defaultChannelOptions { chBroadcastSelf = True }
+  [ OnBroadcast "cursor" GotCursor ]   -- Value -> Action
+  ChannelChanged
+
+-- on the subscribed channel
+sendBroadcast "room-1" "cursor" (object [ "x" .= x, "y" .= y ]) Ignore Failed
+```
+
+### Presence
+
+Each client tracks its state, and every client hears the state of all of them, by key:
+
+```haskell
+channelSub "lobby" defaultChannelOptions { chPresenceKey = Just userId }
+  [ OnPresenceSync GotPresence ]   -- Map MisoString [Value] -> Action
+  (\case
+     ChannelSubscribed -> Track
+     status -> ChannelChanged status)
+
+update_ Track = track "lobby" (object [ "name" .= name ]) Ignore Failed
+```
+
+`OnPresenceJoin` and `OnPresenceLeave` hear a key's states come and go; `untrack` stops tracking.
+
+---
+
+## Edge Functions
+
+### Invoke a function
+
+`Supabase.Miso.Edge` calls an Edge Function, with the user's session, and decodes its answer (JSON, or text as a `String`):
+
+```haskell
+import Supabase.Miso.Edge
+
+-- supabase.functions.invoke('hello', { body: { name: 'miso' } })
+invoke "hello" (object [ "name" .= ("miso" :: MisoString) ]) Greeted Failed
+
+-- Another method, headers, a region
+invokeWith "report" defaultInvokeOptions { ivMethod = Just "GET", ivHeaders = [ ("x-report", "weekly") ] } GotReport Failed
+```
+
+A function that answers with an error status is an error with that `errStatus`, and what it answered in `errDetails`:
+
+```haskell
+update_ (Failed err)
+  | errStatus err == Just 400 = io_ (consoleLog ("bad request: " <> fromMaybe "" (errDetails err)))
 ```
 
 ---

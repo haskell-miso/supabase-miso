@@ -31,6 +31,7 @@ module Supabase.Miso.Core
   , callSupabase_
   , callSupabaseWith
   , runSteps
+  , callGlue
   , runStepsNow
   , withGlue
   , readAnswer
@@ -104,9 +105,9 @@ data Answer
 -----------------------------------------------------------------------------
 -- | Run the steps from the client, and await the answer.
 runSteps :: [Step] -> IO (Either SupabaseError Answer)
-runSteps steps = trySupabase $ withGlue $ \glue -> do
+runSteps steps = do
   steps_ <- stepsJSVal steps
-  readAnswer =<< await =<< (glue # "run" $ [steps_])
+  callGlue "run" [steps_]
 -----------------------------------------------------------------------------
 -- | 'runSteps', for an answer that is not a promise (@onAuthStateChange@):
 -- it answers at once, with no await.
@@ -124,6 +125,12 @@ stepsJSVal steps = toJSVal =<< mapM stepJSVal steps
         name_ <- toJSVal name
         args_ <- toJSVal =<< makeArgs
         toJSVal [name_, args_]
+-----------------------------------------------------------------------------
+-- | Call a function of the glue (@supabaseMiso.run@, @supabaseMiso.channel@),
+-- and await its answer, @{ ok, data, count }@ or @{ ok: false, error }@.
+callGlue :: ToArgs args => MisoString -> args -> IO (Either SupabaseError Answer)
+callGlue name args = trySupabase $ withGlue $ \glue ->
+  readAnswer =<< await =<< (glue # name $ args)
 -----------------------------------------------------------------------------
 -- | Call the glue (@globalThis.supabaseMiso@), or answer an error when it is
 -- not loaded: calling it then would throw, and a JS exception stops the

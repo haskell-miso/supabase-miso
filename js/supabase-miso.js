@@ -18,6 +18,19 @@
 // network error), or a step that throws.  An answer that is not a promise
 // (getPublicUrl, onAuthStateChange) is read the same way.  The Haskell side
 // awaits it (Miso.DSL.await).
+//
+// supabaseMiso.channel(topic, name, args) calls a method of a realtime
+// channel a channelSub subscribed to (send, track, untrack), and answers as
+// run does: 'ok' is { ok: true }, another status ('timed out', 'error') an
+// error.  supabaseMiso.client() is the client, or throws.
+//
+// A channelSub's channel: supabaseMiso.closed(topic) answers once no
+// channel of the name is left from a channelSub that stopped (a component
+// that remounts), supabaseMiso.open(topic, params, listeners, status) makes
+// the channel, adds the listeners ([type, filter, callback]) and subscribes,
+// at once (as runNow; the channel, or an error, when one of the name is
+// open: supabase-js would give that one), and supabaseMiso.remove(channel)
+// removes it.
 (function () {
   function client() {
     const c = globalThis["supabase"];
@@ -51,6 +64,16 @@
     return error;
   }
 
+  // The body of an Edge Function's error answer (its Response, the error's
+  // context), for the details: what the function said went wrong.
+  async function responseBody(e) {
+    try {
+      if (e && e.context && typeof e.context.clone === "function")
+        return await e.context.clone().text();
+    } catch (_) {}
+    return undefined;
+  }
+
   function settle(run) {
     let result;
     try {
@@ -58,26 +81,114 @@
     } catch (e) {
       return Promise.resolve({ ok: false, error: toError(e) });
     }
-    return Promise.resolve(result).then(read, (e) => ({ ok: false, error: toError(e) }));
+    return Promise.resolve(result).then(
+      async (answer) => {
+        if (answer && answer.error) {
+          const error = toError(answer.error, answer);
+          if (error.details === undefined) {
+            const body = await responseBody(answer.error);
+            if (body) error.details = body;
+          }
+          return { ok: false, error };
+        }
+        return answered(answer);
+      },
+      (e) => ({ ok: false, error: toError(e) })
+    );
   }
 
   // settle, for an answer that is not a promise (onAuthStateChange): at once
   function settleNow(run) {
     try {
-      return read(run());
+      const answer = run();
+      if (answer && answer.error) return { ok: false, error: toError(answer.error, answer) };
+      return answered(answer);
     } catch (e) {
       return { ok: false, error: toError(e) };
     }
   }
 
-  function read(answer) {
-    return answer && answer.error
-      ? { ok: false, error: toError(answer.error, answer) }
-      : {
-          ok: true,
-          data: answer && answer.data !== undefined ? answer.data : null,
-          count: answer && typeof answer.count === "number" ? answer.count : null,
-        };
+  function answered(answer) {
+    return {
+      ok: true,
+      data: answer && answer.data !== undefined ? answer.data : null,
+      count: answer && typeof answer.count === "number" ? answer.count : null,
+    };
+  }
+
+  async function onChannel(topic, name, args) {
+    const channel = client()
+      .getChannels()
+      .find((c) => c.topic === "realtime:" + topic);
+    if (!channel)
+      throw new Error(`no channel ${topic}: subscribe to it with channelSub first`);
+    const status = await channel[name](...args);
+    if (status !== "ok") throw new Error(`${name} on the channel ${topic}: ${status}`);
+    return { data: null };
+  }
+
+  // the removals of channels (promises), by topic
+  const removing = new Map();
+  // a channel's callbacks (Haskell's) are called until it is removed, then
+  // never: realtime-js keeps a channel whose leave failed, with them, and
+  // supabase-miso frees them.  The channel's function stops them.
+  const stops = new WeakMap();
+
+  function isOpen(name) {
+    return client()
+      .getChannels()
+      .some((c) => c.topic === name);
+  }
+
+  // A channel of the name: the removal of one, or one that a stopping
+  // channelSub is about to remove (a little while)
+  async function closed(topic) {
+    const name = "realtime:" + topic;
+    for (let waited = 0; isOpen(name) && waited < 1000; ) {
+      const removal = removing.get(name);
+      if (removal) await removal;
+      else {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        waited += 25;
+      }
+    }
+    return { data: null };
+  }
+
+  function open(topic, params, listeners, status) {
+    if (isOpen("realtime:" + topic))
+      throw new Error(`a channel named ${topic} is open already: one channelSub for a name`);
+    const channel = client().channel(topic, params);
+    let live = true;
+    const gate = (callback) => (...args) => {
+      if (live) callback(...args);
+    };
+    stops.set(channel, () => (live = false));
+    try {
+      for (const [type, filter, callback] of listeners) channel.on(type, filter, gate(callback));
+      channel.subscribe(gate(status));
+    } catch (e) {
+      remove(channel);
+      throw e;
+    }
+    return { data: channel };
+  }
+
+  function remove(channel) {
+    stops.get(channel)?.();
+    stops.delete(channel);
+    // gone already (the server closed it): removing it would remove a newer
+    // channel of its name too, as realtime-js removes by name
+    if (!client().getChannels().includes(channel)) return Promise.resolve({ data: null });
+    const topic = channel.topic;
+    const removal = client()
+      .removeChannel(channel)
+      .catch(() => "error")
+      .finally(() => {
+        if (removing.get(topic) === removal) removing.delete(topic);
+      });
+    removing.set(topic, removal);
+    return removal.then(() => ({ data: null }));
   }
 
   function walk(steps) {
@@ -89,5 +200,10 @@
   globalThis["supabaseMiso"] = {
     run: (steps) => settle(() => walk(steps)),
     runNow: (steps) => settleNow(() => walk(steps)),
+    channel: (topic, name, args) => settle(() => onChannel(topic, name, args)),
+    closed: (topic) => settle(() => closed(topic)),
+    open: (topic, params, listeners, status) => settleNow(() => open(topic, params, listeners, status)),
+    remove: (channel) => settle(() => remove(channel)),
+    client,
   };
 })();
