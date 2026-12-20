@@ -97,7 +97,7 @@ dependencies:
 
 ### Example
 
-`app/Main.hs` is a todo list kept in Supabase: sign in with a password, a magic link, GitHub or anonymously, then add, check off and delete todos, which row level security keeps to their user. It uses the tests' local Supabase, which has the table:
+`app/Main.hs` is a todo list kept in Supabase: sign in with a password, a magic link, GitHub or anonymously, then add, edit, check off and delete todos, which row level security keeps to their user, and see the changes made in another tab as they happen (Realtime). It uses the tests' local Supabase, which has the table:
 
 ```bash
 $ (cd tests && supabase start)

@@ -4,17 +4,20 @@
 {-# LANGUAGE OverloadedStrings #-}
 -----------------------------------------------------------------------------
 -- | A todo list kept in Supabase.  Sign in with a password, a magic link,
--- GitHub, or anonymously; then add, check off and delete todos, which row
--- level security keeps to their user.
+-- GitHub, or anonymously; then add, edit, check off and delete todos, which
+-- row level security keeps to their user, and see the changes made in
+-- another tab (or on another device) live, with Realtime.
 --
 -- static/index.html makes the client (globalThis.supabase), and
 -- tests/supabase/migrations has the table.
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------
-import           Control.Monad (when)
+import           Control.Monad (unless, when)
 import           Data.Foldable (forM_)
 import           Data.Function ((&))
+import           Data.List (find)
+import           Data.Maybe (isJust)
 import           Miso hiding (Object (..))
 import qualified Miso.Html.Element as H
 import qualified Miso.Html.Event as E
@@ -25,6 +28,7 @@ import qualified Miso.String as S
 import           Supabase.Miso.Auth
 import           Supabase.Miso.Core (SupabaseError (..))
 import qualified Supabase.Miso.Database as DB
+import           Supabase.Miso.Realtime
 -----------------------------------------------------------------------------
 #ifdef WASM
 foreign export javascript "hs_start" main :: IO ()
@@ -65,10 +69,16 @@ data Model
   , modelTask     :: MisoString
   , modelNotice   :: Maybe MisoString
   , modelProblem  :: Maybe MisoString
+  , modelLoading  :: Bool
+  -- ^ The user's todos are on their way
+  , modelLive     :: Bool
+  -- ^ The todos' changes are heard (Realtime)
+  , modelEditing  :: Maybe (Int, MisoString)
+  -- ^ The todo being edited, and its text so far
   } deriving (Eq)
 -----------------------------------------------------------------------------
 emptyModel :: Model
-emptyModel = Model Nothing False "" "" "" [] "" Nothing Nothing
+emptyModel = Model Nothing False "" "" "" [] "" Nothing Nothing False False Nothing
 -----------------------------------------------------------------------------
 data Action
   = Start
@@ -87,15 +97,26 @@ data Action
   -- the answers for a user (their id): dropped if another user (or none)
   -- is signed in by the time they come
   | GotTodos MisoString [Todo]
+  | NotFetched MisoString SupabaseError
   | SetTask MisoString
   | Add
   | Added MisoString Todo
   | NotAdded MisoString SupabaseError
   | Toggle Todo
-  | Toggled MisoString Todo
-  | NotToggled Todo SupabaseError
+  | Edit Todo
+  | SetEdit MisoString
+  | SaveEdit
+  | CancelEdit
+  -- a todo as the database has it after an update, or as it was before
+  -- one that failed
+  | Updated MisoString Todo
+  | NotUpdated Todo SupabaseError
   | Delete Todo
   | Deleted Int
+  -- Realtime: a change of a todo, the server's messages, the channel's state
+  | Changed Change
+  | Heard Value
+  | ChannelChanged ChannelStatus
   | Failed SupabaseError
   | Ignore
 -----------------------------------------------------------------------------
@@ -114,8 +135,16 @@ update_ = \case
     put m { modelUser = user, modelReady = True, modelPassword = maybe (modelPassword m) (const "") user }
     -- another user (or none): not the last one's todos, even for a moment
     when (fmap userId user /= fmap userId (modelUser m)) $ do
-      modify (\m' -> m' { modelTodos = [] })
+      modify (\m' -> m' { modelTodos = [], modelEditing = Nothing, modelLoading = isJust user })
       forM_ user (fetchTodos . userId)
+    -- the todos' changes, live, while someone is signed in (supabase-js
+    -- gives the channel the user's token, for row level security)
+    case (modelUser m, user) of
+      (Nothing, Just _) -> startSub todosChannel todoChanges
+      (Just _, Nothing) -> do
+        stopSub todosChannel
+        modify (\m' -> m' { modelLive = False })
+      _ -> pure ()
   SetEmail email ->
     modify (\m -> m { modelEmail = email })
   SetPassword password ->
@@ -159,7 +188,10 @@ update_ = \case
     clearMessages
     signOut defaultSignOutOptions Ignore Failed
   GotTodos uid todos ->
-    forUser uid (\m -> m { modelTodos = todos })
+    forUser uid (\m -> m { modelTodos = todos, modelLoading = False })
+  NotFetched uid err -> do
+    forUser uid (\m -> m { modelLoading = False })
+    update_ (Failed err)
   SetTask task ->
     modify (\m -> m { modelTask = task })
   -- insert the row, and answer it, with its id
@@ -173,7 +205,7 @@ update_ = \case
         DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) (Added (userId user)) (NotAdded task)
       _ -> pure ()
   Added uid todo ->
-    forUser uid (\m -> m { modelTodos = modelTodos m ++ [todo] })
+    forUser uid (upsertTodo todo)
   -- the task back in its field, to try again
   NotAdded task err -> do
     modify (\m -> m { modelTask = if S.null (modelTask m) then task else modelTask m })
@@ -193,11 +225,36 @@ update_ = \case
         & DB.select "*"
         & DB.single
         )
-        (Toggled (userId user))
-        (NotToggled todo)
-  Toggled uid todo ->
+        (Updated (userId user))
+        (NotUpdated todo)
+  Edit todo ->
+    modify (\m -> m { modelEditing = Just (todoId todo, todoTask todo) })
+  SetEdit task ->
+    modify (\m -> m { modelEditing = fmap (\(i, _) -> (i, task)) (modelEditing m) })
+  CancelEdit ->
+    modify (\m -> m { modelEditing = Nothing })
+  -- the new text shows at once, and goes back if the update fails
+  SaveEdit -> do
+    clearMessages
+    m <- get
+    modify (\m' -> m' { modelEditing = Nothing })
+    forM_ (modelEditing m) $ \(i, typed) ->
+      forM_ ((,) <$> modelUser m <*> find ((== i) . todoId) (modelTodos m)) $ \(user, todo) -> do
+        let task = S.strip typed
+        unless (S.null task || task == todoTask todo) $ do
+          modify (replaceTodo todo { todoTask = task })
+          DB.runQuery
+            ( DB.from "todos"
+            & DB.update (object [ "task" .= task ])
+            & DB.eq "id" i
+            & DB.select "*"
+            & DB.single
+            )
+            (Updated (userId user))
+            (NotUpdated todo)
+  Updated uid todo ->
     forUser uid (replaceTodo todo)
-  NotToggled todo err -> do
+  NotUpdated todo err -> do
     modify (replaceTodo todo)
     update_ (Failed err)
   Delete todo -> do
@@ -205,6 +262,31 @@ update_ = \case
     DB.runQuery_ (DB.from "todos" & DB.delete & DB.eq "id" (todoId todo)) (Deleted (todoId todo)) Failed
   Deleted i ->
     modify (\m -> m { modelTodos = filter ((/= i) . todoId) (modelTodos m) })
+  -- a change made elsewhere (another tab, another device), or here: row
+  -- level security sends the user's rows, and anyone's deletes (by id,
+  -- which match none of the user's todos)
+  Changed change -> do
+    m <- get
+    case changeEvent change of
+      DeleteEvent ->
+        forM_ (rowField "id" (changeOld change) >>= fromValue) $ \i ->
+          modify (\m' -> m' { modelTodos = filter ((/= i) . todoId) (modelTodos m') })
+      _ ->
+        forM_ (fromValue (changeNew change)) $ \todo ->
+          when (rowField "user_id" (changeNew change) == fmap (String . userId) (modelUser m)) $
+            modify (upsertTodo todo)
+  -- live once the server says changes are heard (after the channel
+  -- subscribes)
+  Heard message ->
+    when (rowField "extension" message == Just (String "postgres_changes")
+            && rowField "status" message == Just (String "ok")) $
+      modify (\m -> m { modelLive = True })
+  ChannelChanged status ->
+    case status of
+      ChannelSubscribed -> pure ()
+      ChannelError message ->
+        modify (\m -> m { modelLive = False, modelProblem = Just ("Live updates: " <> message) })
+      _ -> modify (\m -> m { modelLive = False })
   Failed err ->
     modify (\m -> m { modelNotice = Nothing, modelProblem = Just (errMessage err) })
   Ignore ->
@@ -213,7 +295,20 @@ update_ = \case
 -- | The user's todos (row level security answers only theirs), oldest first.
 fetchTodos :: MisoString -> Effect () () Model Action
 fetchTodos uid =
-  DB.runQuery (DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Asc) (GotTodos uid) Failed
+  DB.runQuery (DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Asc) (GotTodos uid) (NotFetched uid)
+-----------------------------------------------------------------------------
+-- | The todos' changes (the table is in the supabase_realtime publication),
+-- and the server's messages about them.
+todoChanges :: Sub Model Action
+todoChanges =
+  channelSub "todos" defaultChannelOptions
+    [ OnPostgresChanges (postgresChanges "todos") Changed
+    , OnSystem Heard
+    ]
+    ChannelChanged
+-----------------------------------------------------------------------------
+todosChannel :: MisoString
+todosChannel = "todos"
 -----------------------------------------------------------------------------
 -- | A change for the user of the id, if they are still signed in.
 forUser :: MisoString -> (Model -> Model) -> Effect () () Model Action
@@ -223,6 +318,22 @@ forUser uid change =
 -- | The todo of its id, replaced.
 replaceTodo :: Todo -> Model -> Model
 replaceTodo todo m = m { modelTodos = [ if todoId t == todoId todo then todo else t | t <- modelTodos m ] }
+-----------------------------------------------------------------------------
+-- | The todo of its id, replaced, or added at the end (a todo added here
+-- comes back as a change too).
+upsertTodo :: Todo -> Model -> Model
+upsertTodo todo m
+  | any ((== todoId todo) . todoId) (modelTodos m) = replaceTodo todo m
+  | otherwise = m { modelTodos = modelTodos m ++ [todo] }
+-----------------------------------------------------------------------------
+-- | A field of a row (or of a message), if it has it.
+rowField :: MisoString -> Value -> Maybe Value
+rowField key = parseMaybe (withObject "row" (\o -> o .: key))
+-----------------------------------------------------------------------------
+fromValue :: FromJSON a => Value -> Maybe a
+fromValue value = case fromJSON value of
+  Success a -> Just a
+  Error _ -> Nothing
 -----------------------------------------------------------------------------
 clearMessages :: Effect () () Model Action
 clearMessages = modify (\m -> m { modelNotice = Nothing, modelProblem = Nothing })
@@ -275,6 +386,7 @@ todosView :: Model -> User -> View () () Model Action
 todosView m user = H.section_ []
   [ H.div_ [ P.class_ "row who" ]
     [ H.span_ [] [ text (whoIs user) ]
+    , if modelLive m then H.span_ [ P.class_ "live" ] [ "Live" ] else text ""
     , H.button_ [ E.onClick SignOut ] [ "Sign out" ]
     ]
   , H.form_ [ P.class_ "row", E.onSubmit Add ]
@@ -284,19 +396,35 @@ todosView m user = H.section_ []
       ]
     , H.button_ [ P.type_ "submit" ] [ "Add" ]
     ]
-  , if null (modelTodos m)
-      then H.p_ [ P.class_ "empty" ] [ "Nothing to do." ]
-      else H.ul_ [] (map todoView (modelTodos m))
+  , if modelLoading m
+      then H.p_ [ P.class_ "empty" ] [ "Loading..." ]
+      else if null (modelTodos m)
+        then H.p_ [ P.class_ "empty" ] [ "Nothing to do." ]
+        else H.ul_ [] (map (todoView (modelEditing m)) (modelTodos m))
   ]
 -----------------------------------------------------------------------------
-todoView :: Todo -> View () () Model Action
-todoView todo = H.li_ []
-  [ H.label_ []
-    [ H.input_ [ P.type_ "checkbox", P.checked_ (todoDone todo), E.onClick (Toggle todo) ]
-    , H.span_ [ P.class_ (if todoDone todo then "done" else "") ] [ text (todoTask todo) ]
-    ]
-  , H.button_ [ P.class_ "delete", E.onClick (Delete todo) ] [ "Delete" ]
-  ]
+-- | A todo, or the form that edits it.
+todoView :: Maybe (Int, MisoString) -> Todo -> View () () Model Action
+todoView editing todo = case editing of
+  Just (i, task) | i == todoId todo ->
+    H.li_ []
+      [ H.form_ [ P.class_ "row", E.onSubmit SaveEdit ]
+        [ H.input_ [ P.value_ task, E.onInput SetEdit, P.autofocus_ True ]
+        , H.button_ [ P.type_ "submit" ] [ "Save" ]
+        , H.button_ [ P.type_ "button", E.onClick CancelEdit ] [ "Cancel" ]
+        ]
+      ]
+  _ ->
+    H.li_ []
+      [ H.label_ []
+        [ H.input_ [ P.type_ "checkbox", P.checked_ (todoDone todo), E.onClick (Toggle todo) ]
+        , H.span_ [ P.class_ (if todoDone todo then "done" else "") ] [ text (todoTask todo) ]
+        ]
+      , H.div_ [ P.class_ "row" ]
+        [ H.button_ [ P.class_ "edit", E.onClick (Edit todo) ] [ "Edit" ]
+        , H.button_ [ P.class_ "delete", E.onClick (Delete todo) ] [ "Delete" ]
+        ]
+      ]
 -----------------------------------------------------------------------------
 whoIs :: User -> MisoString
 whoIs user
