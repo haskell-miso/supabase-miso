@@ -14,6 +14,7 @@
 module Main where
 -----------------------------------------------------------------------------
 import           Control.Monad (when)
+import           Data.Function ((&))
 import           Data.IORef (atomicModifyIORef', newIORef)
 import           Data.List (isInfixOf, isPrefixOf)
 import qualified Data.Map.Strict as M
@@ -27,7 +28,7 @@ import           Miso.String (MisoString, fromMisoString, ms)
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Auth
 import           Supabase.Miso.Core
-import           Supabase.Miso.Database
+import qualified Supabase.Miso.Database as DB
 import           Supabase.Miso.Storage
 -----------------------------------------------------------------------------
 main :: IO ()
@@ -115,17 +116,17 @@ failWith = Left . showError
 showError :: SupabaseError -> MisoString
 showError = encode
 -----------------------------------------------------------------------------
--- | The todos of an answer, as (task, is_complete).
-todos :: Value -> Maybe [(MisoString, Bool)]
-todos value = case fromJSON value of
-  Success rows -> mapM todo rows
-  Error _ -> Nothing
-  where
-    todo row = case row of
-      Object _ -> case (fromJSON =<< field "task" row, fromJSON =<< field "is_complete" row) of
-        (Success task, Success done) -> Just (task, done)
-        _ -> Nothing
-      _ -> Nothing
+-- | A row of the todos table.
+data Todo
+  = Todo
+  { todoId   :: Int
+  , todoTask :: MisoString
+  , todoDone :: Bool
+  } deriving (Eq, Show)
+-----------------------------------------------------------------------------
+instance FromJSON Todo where
+  parseJSON = withObject "Todo" $ \o ->
+    Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete"
 -----------------------------------------------------------------------------
 -- | A field of an object.
 field :: MisoString -> Value -> Result Value
@@ -179,45 +180,91 @@ tests rid =
           Left e -> expect ("supabase-miso: " `isPrefixOf` fromMisoString (errMessage e)) (showError e)
           Right _ -> Left "an answer without the glue"
     )
-  , ( "database: insert answers no data", \k ->
-      insert "todos" (object [ "task" .= task ]) (InsertOptions Nothing Nothing)
-        (\v -> k (expect (v == Null) (encode v)))
+  , ( "database: insert a row, and answer it with its id", \k ->
+      DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= milk ]) & DB.select "*" & DB.single)
+        (\todo -> k (expect (todoTask todo == milk && not (todoDone todo) && todoId todo > 0) (ms (show todo))))
         (k . failWith)
     )
-  , ( "database: select with a filter", \k ->
-      selectWithFilters "todos" "task, is_complete" [ eq "task" task ] (FetchOptions Nothing Nothing)
-        (\v -> k (expect (todos v == Just [(task, False)]) (encode v)))
+  , ( "database: insert rows", \k ->
+      DB.runQuery_ (DB.from "todos" & DB.insert [ object [ "task" .= t ] | t <- [a, b, c, d] ])
+        (k (Right "4 rows")) (k . failWith)
+    )
+  , ( "database: order and range", \k ->
+      DB.runQuery (DB.from "todos" & DB.select "*" & DB.like "task" ("%-" <> rid) & DB.order "task" DB.Desc & DB.range 1 2)
+        (\rows -> k (expect (map todoTask rows == [d, c]) (ms (show rows))))
         (k . failWith)
     )
-  , ( "database: update, then select", \k ->
-      updateTable "todos" (object [ "is_complete" .= True ]) [ eq "task" task ] (UpdateOptions Nothing)
-        (\_ -> Then $
-          selectWithFilters "todos" "task, is_complete" [ eq "task" task ] (FetchOptions Nothing Nothing)
-            (\v -> k (expect (todos v == Just [(task, True)]) (encode v)))
+  , ( "database: update with in_, and answer the rows", \k ->
+      DB.runQuery (DB.from "todos" & DB.update (object [ "is_complete" .= True ]) & DB.in_ "task" [a, b] & DB.select "*" & DB.order "task" DB.Asc)
+        (\rows -> k (expect (map todoTask rows == [a, b] && all todoDone rows) (ms (show rows))))
+        (k . failWith)
+    )
+  , ( "database: runCount", \k ->
+      DB.runCount (DB.from "todos" & DB.selectWith DB.defaultFetchOptions { DB.foCount = Just DB.Exact, DB.foHead = Just True } "*" & DB.like "task" ("%-" <> rid))
+        (\n -> k (expect (n == 5) (ms (show n))))
+        (k . failWith)
+    )
+  , ( "database: runQueryCount answers the rows and the count", \k ->
+      DB.runQueryCount (DB.from "todos" & DB.selectWith DB.defaultFetchOptions { DB.foCount = Just DB.Exact } "*" & DB.eq "is_complete" True)
+        (\rows n -> k (expect (length (rows :: [Todo]) == 2 && n == Just 2) (ms (show (length rows, n)))))
+        (k . failWith)
+    )
+  , ( "database: runCount without a count is an error", \k ->
+      DB.runCount (DB.from "todos" & DB.select "*")
+        (\n -> k (Left (ms (show n))))
+        (\e -> k (Right (errMessage e)))
+    )
+  , ( "database: rpc", \k ->
+      DB.runQuery (DB.rpc "todos_count" (object [ "done" .= True ]))
+        (\n -> k (expect (n == (2 :: Int)) (ms (show n))))
+        (k . failWith)
+    )
+  , ( "database: or_ and not_", \k ->
+      DB.runQuery (DB.from "todos" & DB.select "*" & DB.or_ ("task.eq." <> a <> ",task.eq." <> d) & DB.order "task" DB.Asc)
+        (\rows -> Then $
+          DB.runQuery (DB.from "todos" & DB.select "*" & DB.like "task" ("%-" <> rid) & DB.not_ "is_complete" "eq" True)
+            (\rows' -> k (expect (map todoTask rows == [a, d] && length (rows' :: [Todo]) == 3) (ms (show (map todoTask rows, length rows')))))
+            (k . failWith))
+        (k . failWith)
+    )
+  , ( "database: maybeSingle answers Nothing for no row", \k ->
+      DB.runQuery (DB.from "todos" & DB.select "*" & DB.eq "task" ("no such task" :: MisoString) & DB.maybeSingle)
+        (\row -> k (expect (row == (Nothing :: Maybe Todo)) (ms (show row))))
+        (k . failWith)
+    )
+  , ( "database: single with no row is PGRST116", \k ->
+      DB.runQuery (DB.from "todos" & DB.select "*" & DB.eq "task" ("no such task" :: MisoString) & DB.single)
+        (\row -> k (Left (ms (show (row :: Todo)))))
+        (\e -> k (expect (errCode e == Just "PGRST116") (showError e)))
+    )
+  , ( "database: upsert by the primary key", \k ->
+      DB.runQuery (DB.from "todos" & DB.select "*" & DB.eq "task" milk & DB.single)
+        (\todo -> Then $
+          DB.runQuery (DB.from "todos" & DB.upsert (object [ "id" .= todoId todo, "task" .= milk, "is_complete" .= True ]) & DB.select "*" & DB.single)
+            (\todo' -> k (expect (todoId todo' == todoId todo && todoDone todo') (ms (show todo'))))
             (k . failWith))
         (k . failWith)
     )
   , ( "database: a check constraint is 23514", \k ->
-      insert "todos" (object [ "task" .= ("" :: MisoString) ]) (InsertOptions Nothing Nothing)
-        (\_ -> k (Left "inserted an empty task"))
+      DB.runQuery_ (DB.from "todos" & DB.insert (object [ "task" .= ("" :: MisoString) ]))
+        (k (Left "inserted an empty task"))
         (\e -> k (expect (errCode e == Just "23514" && errStatus e == Just 400) (showError e)))
     )
   , ( "database: row level security is 42501", \k ->
-      insert "todos" (object [ "task" .= task, "user_id" .= ("00000000-0000-0000-0000-000000000000" :: MisoString) ])
-        (InsertOptions Nothing Nothing)
-        (\_ -> k (Left "inserted a todo of another user"))
+      DB.runQuery_ (DB.from "todos" & DB.insert (object [ "task" .= milk, "user_id" .= ("00000000-0000-0000-0000-000000000000" :: MisoString) ]))
+        (k (Left "inserted a todo of another user"))
         (\e -> k (expect (errCode e == Just "42501" && "row-level security" `isInfixOf` fromMisoString (errMessage e)) (showError e)))
     )
   , ( "database: an answer that does not decode is an error", \k ->
-      callSupabase [ method "from" ["todos" :: MisoString], method "select" ["task" :: MisoString] ]
+      DB.runQuery (DB.from "todos" & DB.select "task")
         (\n -> k (Left (ms (show (n :: Int)))))
         (\e -> k (expect (errCode e == Nothing) (errMessage e)))
     )
-  , ( "database: delete, then select", \k ->
-      deleteFrom "todos" [ eq "task" task ] (DeleteOptions Nothing)
-        (\_ -> Then $
-          selectWithFilters "todos" "task, is_complete" [ eq "task" task ] (FetchOptions Nothing Nothing)
-            (\v -> k (expect (todos v == Just []) (encode v)))
+  , ( "database: delete, and answer the rows", \k ->
+      DB.runQuery (DB.from "todos" & DB.delete & DB.like "task" ("%-" <> rid) & DB.select "*")
+        (\rows -> Then $
+          DB.runCount (DB.from "todos" & DB.selectWith DB.defaultFetchOptions { DB.foCount = Just DB.Exact, DB.foHead = Just True } "*")
+            (\n -> k (expect (length (rows :: [Todo]) == 5 && n == 0) (ms (show (length rows, n)))))
             (k . failWith))
         (k . failWith)
     )
@@ -239,6 +286,20 @@ tests rid =
         (\files -> k (expect (map (field "name") files == [Success (String "hello.txt")]) (encode files)))
         (k . failWith)
     )
+  , ( "storage: list with search options", \k ->
+      io $ do
+        file <- textFile "other" "other.txt"
+        pure $ Then $
+          uploadFile "tests" (rid <> "/other.txt") file Null
+            (\_ -> Then $
+              listAllFiles "tests" rid (listLimit 1 <> listOffset 0 <> listSortBy (sortColumn "name" <> sortOrder "desc"))
+                (\files -> Then $
+                  listAllFiles "tests" rid (listSearch "hello")
+                    (\files' -> k (expect (map (field "name") files == [Success (String "other.txt")] && map (field "name") files' == [Success (String "hello.txt")]) (encode (files, files'))))
+                    (k . failWith))
+                (k . failWith))
+            (k . failWith)
+    )
   , ( "storage: a public URL", \k ->
       getPublicUrl "tests" path Null
         (\v -> k (expect (isUrl (field "publicUrl" v)) (encode v)))
@@ -254,7 +315,7 @@ tests rid =
         (\_ -> Then $
           moveFile "tests" (rid <> "/copy.txt") (rid <> "/moved.txt") Null
             (\_ -> Then $
-              deleteFiles "tests" [ path, rid <> "/moved.txt" ]
+              deleteFiles "tests" [ path, rid <> "/moved.txt", rid <> "/other.txt" ]
                 (\_ -> Then $
                   listAllFiles "tests" rid mempty
                     (\files -> k (expect (null files) (encode files)))
@@ -272,7 +333,8 @@ tests rid =
   where
     email = "test-" <> rid <> "@example.com"
     password = "a password for the tests"
-    task = "Buy milk " <> rid
+    milk = "milk-" <> rid
+    [a, b, c, d] = [ t <> "-" <> rid | t <- ["a", "b", "c", "d"] ]
     path = rid <> "/hello.txt"
     isUrl = \case
       Success (String url) -> "http" `isPrefixOf` fromMisoString url

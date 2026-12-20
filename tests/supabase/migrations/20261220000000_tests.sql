@@ -31,3 +31,10 @@ insert into storage.buckets (id, name, public) values ('tests', 'tests', true);
 create policy "Signed-in users use the tests bucket" on storage.objects
   for all to authenticated
   using (bucket_id = 'tests') with check (bucket_id = 'tests');
+
+-- A function for rpc: how many of the user's todos are done (or not).
+create function public.todos_count(done boolean) returns bigint
+  language sql stable security invoker set search_path = ''
+  as $$ select count(*) from public.todos where is_complete = done $$;
+
+grant execute on function public.todos_count(boolean) to authenticated;

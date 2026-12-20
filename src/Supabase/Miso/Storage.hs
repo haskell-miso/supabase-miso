@@ -25,13 +25,13 @@ module Supabase.Miso.Storage
     -- * Types
   , BucketOptions(..)
   , SortBy
-  , column
-  , order
+  , sortColumn
+  , sortOrder
   , SearchOptions
-  , limit
-  , offset
-  , search 
-  , sortBy
+  , listLimit
+  , listOffset
+  , listSearch
+  , listSortBy
   ) where
 -----------------------------------------------------------------------------
 import           Control.Applicative
@@ -39,7 +39,7 @@ import qualified Data.Map.Strict as M
 import           Data.Map.Strict (Map)
 import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
-import           Miso hiding ((<#), offset)
+import           Miso hiding ((<#))
 import           Miso.JSON
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Core
@@ -185,9 +185,11 @@ instance Semigroup SortBy where
 instance Monoid SortBy where
   mempty = SortBy Nothing Nothing
 -----------------------------------------------------------------------------
-column, order :: MisoString -> SortBy
-column x = mempty { _column = Just x }
-order x = mempty { _order = Just x }
+-- | The column to sort by (@name@, @created_at@, ...), and the order
+-- (@asc@ or @desc@).
+sortColumn, sortOrder :: MisoString -> SortBy
+sortColumn x = mempty { _column = Just x }
+sortOrder x = mempty { _order = Just x }
 -----------------------------------------------------------------------------
 data SearchOptions = SearchOptions
   { _limit :: Maybe Int
@@ -212,15 +214,18 @@ instance Semigroup SearchOptions where
 instance Monoid SearchOptions where
   mempty = SearchOptions Nothing Nothing Nothing Nothing
 -----------------------------------------------------------------------------
-limit, offset :: Int -> SearchOptions
-limit x = mempty { _limit = Just x }
-offset x = mempty { _offset = Just x }
+-- | At most this many files, and from which: @listLimit 10 <> listOffset 20@.
+listLimit, listOffset :: Int -> SearchOptions
+listLimit x = mempty { _limit = Just x }
+listOffset x = mempty { _offset = Just x }
 -----------------------------------------------------------------------------
-search :: MisoString -> SearchOptions
-search x = mempty { _search = Just x }
+-- | Only the files whose names have this in them.
+listSearch :: MisoString -> SearchOptions
+listSearch x = mempty { _search = Just x }
 -----------------------------------------------------------------------------
-sortBy :: SortBy -> SearchOptions
-sortBy x = mempty { _sortBy = Just x }
+-- | @listSortBy (sortColumn "name" <> sortOrder "desc")@
+listSortBy :: SortBy -> SearchOptions
+listSortBy x = mempty { _sortBy = Just x }
 -----------------------------------------------------------------------------
 listAllFiles
   :: MisoString
