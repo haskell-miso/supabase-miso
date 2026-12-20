@@ -1,197 +1,199 @@
 -----------------------------------------------------------------------------
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE RecordWildCards   #-}
+{-# LANGUAGE LambdaCase        #-}
+-----------------------------------------------------------------------------
+-- | How supabase-miso calls supabase-js: a call is a chain of 'Step's from
+-- the client (@globalThis.supabase@), which the glue
+-- (@js/supabase-miso.js@) runs, and whose answer 'runSteps' awaits.
+--
+-- @
+-- supabase.storage.from('avatars').upload(path, file)
+-- @
+--
+-- is
+--
+-- @
+-- [ 'Get' "storage", 'method' "from" ["avatars"], 'method' "upload" (path, file) ]
+-- @
+--
+-- The functions of the other modules are made with 'callSupabase' and its
+-- variants; a method this library does not have yet can be called the same way.
 -----------------------------------------------------------------------------
 module Supabase.Miso.Core
-  ( -- * Functions
-    runSupabase
-  , runSupabaseFrom
-  , runSupabaseSelect
-  , runSupabaseUpdate
-  , runSupabaseDelete
-  , runSupabaseQuery
-  , emptyArgs
-  , successCallback
-  , successCallbackFile
-  , errorCallback
-  , authStateChangeCallback
-  , subscriptionCallback
+  ( -- * Errors
+    SupabaseError (..)
+  , supabaseError
+    -- * Steps
+  , Step (..)
+  , method
+    -- * Calls
+  , callSupabase
+  , callSupabase_
+  , callSupabaseWith
+  , runSteps
+  , withGlue
+  , readAnswer
+  , trySupabase
+  , Answer (..)
+  , decodeJSVal
   ) where
 -----------------------------------------------------------------------------
-import Miso.JSON
-import Miso.String
+import Control.Exception (SomeAsyncException, SomeException, catch, displayException, fromException, throwIO)
+import Data.Maybe (isJust)
+import Miso (Effect, withSink)
 import Miso.DSL
-import Miso.FFI (syncCallback1, File)
+import Miso.JSON
+import Miso.String (MisoString, ms)
 -----------------------------------------------------------------------------
-import Control.Monad (void)
+-- | An error, as supabase-js reports it: an @AuthError@ (with a 'errCode'
+-- such as @invalid_credentials@ or @email_not_confirmed@, and the HTTP
+-- 'errStatus'), a @PostgrestError@ (a Postgres error code such as @23505@,
+-- with 'errDetails' and 'errHint'), a @StorageError@ or a @FunctionsError@;
+-- or a network error, which has only a message.
+data SupabaseError
+  = SupabaseError
+  { errMessage :: MisoString
+  , errCode    :: Maybe MisoString
+  , errStatus  :: Maybe Int
+  , errDetails :: Maybe MisoString
+  , errHint    :: Maybe MisoString
+  } deriving (Show, Eq)
 -----------------------------------------------------------------------------
--- | runSupabase('auth','signUp', args, successCallback, errorCallback);
-runSupabase
-  :: ToJSVal args
-  => MisoString
-  -- ^ Namespace
-  -> MisoString
-  -- ^ Method
-  -> [args]
-  -- ^ args
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabase namespace fnName args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabase" $
-    (namespace, fnName, args_, successful, errorful)
+instance FromJSON SupabaseError where
+  parseJSON = withObject "SupabaseError" $ \o ->
+    SupabaseError
+      <$> o .:? "message" .!= "unknown error"
+      <*> o .:? "code"
+      <*> o .:? "status"
+      <*> o .:? "details"
+      <*> o .:? "hint"
 -----------------------------------------------------------------------------
+instance ToJSON SupabaseError where
+  toJSON (SupabaseError message code status details hint) = object
+    [ "message" .= message
+    , "code" .= code
+    , "status" .= status
+    , "details" .= details
+    , "hint" .= hint
+    ]
 -----------------------------------------------------------------------------
--- | runSupabase('auth','signUp', args, successCallback, errorCallback);
-runSupabaseQuery
-  :: ToJSVal args
-  => MisoString
-  -- ^ From
-  -> MisoString
-  -- ^ Method
-  -> [args]
-  -- ^ args
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabaseQuery from fnName args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabaseQuery" $
-    (from, fnName, args_, successful, errorful)
+-- | An error with only a message: one of supabase-miso's own, such as an
+-- answer it could not decode.
+supabaseError :: MisoString -> SupabaseError
+supabaseError message = SupabaseError message Nothing Nothing Nothing Nothing
 -----------------------------------------------------------------------------
--- | runSupabase('auth','signUp', args, successCallback, errorCallback);
-runSupabaseFrom
-  :: ToJSVal args
-  => MisoString
-  -- ^ Namespace
-  -> MisoString
-  -- ^ From
-  -> MisoString
-  -- ^ Method
-  -> [args]
-  -- ^ args
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabaseFrom namespace from fnName args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabaseFrom" $
-    (namespace, from, fnName, args_, successful, errorful)
+-- | A step of a call: a property ('Get'), or a method call ('Call', with
+-- its arguments, which are made when the call runs).
+data Step
+  = Get MisoString
+  | Call MisoString (IO [JSVal])
 -----------------------------------------------------------------------------
-runSupabaseSelect
-  :: ToJSVal args
-  => MisoString
-  -- ^ Table
-  -> MisoString
-  -- ^ Columns
-  -> [args]
-  -- ^ Filters and fetch options
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabaseSelect table columns args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabaseSelect" $
-    (table, columns, args_, successful, errorful)
+-- | A method call, with its arguments: @()@ for none, a value for one, a
+-- tuple for several (or a list, when they have the same type).
+method :: ToArgs args => MisoString -> args -> Step
+method name args = Call name (toArgs args)
 -----------------------------------------------------------------------------
-runSupabaseUpdate
-  :: ToJSVal args
-  => MisoString
-  -- ^ Table
-  -> [args]
-  -- ^ Values, filters and update options
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabaseUpdate table args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabaseUpdate" $
-    (table, args_, successful, errorful)
+-- | The answer of a call that succeeded: its @data@, and its @count@ (a
+-- query that asked for one).
+data Answer
+  = Answer
+  { answerData  :: JSVal
+  , answerCount :: Maybe Int
+  }
 -----------------------------------------------------------------------------
-runSupabaseDelete
-  :: ToJSVal args
-  => MisoString
-  -- ^ Table
-  -> [args]
-  -- ^ Filters and delete options
-  -> Function
-  -- ^ successful callback
-  -> Function
-  -- ^ errorful callback
-  -> IO ()
-runSupabaseDelete table args successful errorful = do
-  args_ <- toArgs args
-  void $ jsg "globalThis" # "runSupabaseDelete" $
-    (table, args_, successful, errorful)
+-- | Run the steps from the client, and await the answer.
+runSteps :: [Step] -> IO (Either SupabaseError Answer)
+runSteps steps = trySupabase $ withGlue $ \glue -> do
+  steps_ <- toJSVal =<< mapM stepJSVal steps
+  readAnswer =<< await =<< (glue # "run" $ [steps_])
+  where
+    stepJSVal = \case
+      Get name -> toJSVal [name]
+      Call name makeArgs -> do
+        name_ <- toJSVal name
+        args_ <- toJSVal =<< makeArgs
+        toJSVal [name_, args_]
 -----------------------------------------------------------------------------
-emptyArgs :: [JSVal]
-emptyArgs = []
+-- | Call the glue (@globalThis.supabaseMiso@), or answer an error when it is
+-- not loaded: calling it then would throw, and a JS exception stops the
+-- MicroHs runtime.  (The glue answers its own errors, and never throws.)
+withGlue :: (JSVal -> IO (Either SupabaseError a)) -> IO (Either SupabaseError a)
+withGlue call = do
+  glue <- jsg "supabaseMiso"
+  missing <- (||) <$> isUndefined glue <*> isNull glue
+  if missing
+    then pure (Left (supabaseError "supabase-miso: its glue (js/supabase-miso.js) is not loaded"))
+    else call glue
 -----------------------------------------------------------------------------
-successCallback
-  :: FromJSON t
-  => (action -> IO ())
-  -> (MisoString -> action)
-  -> (t -> action)
-  -> IO Function
-successCallback sink errorful successful =
-  Function <$> (syncCallback1 $ \result ->
-    fromJSON <$> fromJSValUnchecked result >>= \case
-      Error msg ->
-        sink $ errorful (ms msg)
-      Success result ->
-        sink (successful result))
+-- | The glue's answer: @{ ok: true, data, count }@ or @{ ok: false, error }@.
+readAnswer :: JSVal -> IO (Either SupabaseError Answer)
+readAnswer answer = do
+  ok <- fromJSValUnchecked =<< answer ! "ok"
+  if ok
+    then do
+      data_ <- answer ! "data"
+      count <- fromJSValUnchecked =<< answer ! "count"
+      pure $ Right $ Answer data_ $ case fromJSON count of
+        Success n -> n
+        Error _ -> Nothing
+    else do
+      err <- fromJSValUnchecked =<< answer ! "error"
+      pure $ Left $ case fromJSON err of
+        Success e -> e
+        Error msg -> supabaseError (ms msg)
 -----------------------------------------------------------------------------
--- | supabase.js calls an auth state change listener with two arguments:
--- the event, and the session (null when signed out).
-authStateChangeCallback
-  :: (action -> IO ())
-  -> (MisoString -> Maybe Value -> action)
-  -> IO Function
-authStateChangeCallback sink callback = do
-  Function <$> (syncCallback2 $ \event_ session_ -> do
-    event <- fromJSValUnchecked event_
-    session <- fromJSValUnchecked session_
-    sink (callback event session))
+-- | Run a call, with an exception on this side (an argument that cannot
+-- be made, an answer that cannot be read; a JS exception, with GHC) as an
+-- error, so the error callback hears of it.  An asynchronous exception (the
+-- thread was killed) is not an error: it is thrown on.
+trySupabase :: IO (Either SupabaseError a) -> IO (Either SupabaseError a)
+trySupabase call = call `catch` \e ->
+  if isJust (fromException e :: Maybe SomeAsyncException)
+    then throwIO e
+    else pure (Left (supabaseError ("supabase-miso: " <> ms (displayException (e :: SomeException)))))
 -----------------------------------------------------------------------------
-subscriptionCallback
-  :: (action -> IO ())
-  -> (IO () -> action)
-  -> IO Function
-subscriptionCallback sink makeAction = do
-  Function <$> (syncCallback1 $ \result -> do
-    -- onAuthStateChange returns { data: { subscription } }; the callback
-    -- gets the data
-    subscription <- result ! "subscription"
-    unsubscribeFn <- subscription ! "unsubscribe"
-    let unsubscribeAction = void $ call unsubscribeFn subscription ([] :: [JSVal])
-    sink (makeAction unsubscribeAction))
+-- | Decode the data of an answer.
+decodeJSVal :: FromJSON a => JSVal -> IO (Either SupabaseError a)
+decodeJSVal jsval = do
+  value <- fromJSValUnchecked jsval
+  pure $ case fromJSON value of
+    Success a -> Right a
+    Error msg -> Left (supabaseError ("supabase-miso could not decode the answer: " <> ms msg))
 -----------------------------------------------------------------------------
-successCallbackFile
-  :: (action -> IO ())
-  -> (MisoString -> action)
-  -> (File -> action)
-  -> IO Function
-successCallbackFile sink errorful successful =
-  Function <$> (syncCallback1 $ \result ->
-    fromJSValUnchecked result >>= sink . successful)
+-- | Run the steps, and decode the data of the answer.
+callSupabase
+  :: FromJSON a
+  => [Step]
+  -> (a -> action)
+  -- ^ Successful, with the data
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect context props model action
+callSupabase steps successful errorful =
+  callSupabaseWith steps (fmap (fmap successful) . decodeJSVal . answerData) errorful
 -----------------------------------------------------------------------------
--- | The glue (js/supabase-miso.js) reports an error as its message.
-errorCallback
-  :: (action -> IO ())
-  -> (MisoString -> action)
-  -> IO Function
-errorCallback sink errorful =
-  Function <$> (syncCallback1 $ \result ->
-    sink . errorful =<< fromJSValUnchecked result)
+-- | Run the steps, for an answer with no data (or data that is not needed).
+callSupabase_
+  :: [Step]
+  -> action
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect context props model action
+callSupabase_ steps successful errorful =
+  callSupabaseWith steps (\_ -> pure (Right successful)) errorful
+-----------------------------------------------------------------------------
+-- | Run the steps, and read the answer in 'IO': for data that is not JSON
+-- (a @Blob@), or the count of a query.
+callSupabaseWith
+  :: [Step]
+  -> (Answer -> IO (Either SupabaseError action))
+  -- ^ Read the answer
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect context props model action
+callSupabaseWith steps readAnswer errorful = withSink $ \sink ->
+  runSteps steps >>= \case
+    Left err -> sink (errorful err)
+    Right answer -> readAnswer answer >>= sink . either errorful id
 -----------------------------------------------------------------------------

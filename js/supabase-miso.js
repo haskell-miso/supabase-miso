@@ -1,75 +1,81 @@
-// The glue between supabase-miso and supabase.js (globalThis.supabase).
+// The glue between supabase-miso and supabase-js: the client is
+// globalThis.supabase, made with supabase.createClient(url, key) before the
+// app starts.
 //
-// Every call reports back through two callbacks: successful(data) when the
-// result has no error (data can be null: an insert without .select(), or
-// signOut), and errorful(message) when it has one, when its promise is
-// rejected (a network error), or when the call throws.  A result that is not
-// a promise (getPublicUrl, onAuthStateChange) is reported the same way.
-
-function errorMessage(e) {
-  if (e && typeof e.message === "string") return e.message;
-  return String(e);
-}
-
-function settle(run, successful, errorful) {
-  let result;
-  try {
-    result = run();
-  } catch (e) {
-    errorful(errorMessage(e));
-    return;
+// A call is a chain of steps from the client: a step is [name], a property
+// (auth, storage, functions), or [name, args], a method call.  So
+// supabase.storage.from('avatars').upload(path, file) is
+//   [['storage'], ['from', ['avatars']], ['upload', [path, file]]]
+//
+// supabaseMiso.run(steps) answers a promise that does not reject:
+//   { ok: true, data, count }  the answer's data (null when it has none), and
+//                              its count (null unless the query asked for one)
+//   { ok: false, error }       { message, code, status, details, hint }, the
+//                              fields the error has
+// for an answer { data, error } (or a promise of one), a rejected promise (a
+// network error), or a step that throws.  An answer that is not a promise
+// (getPublicUrl, onAuthStateChange) is read the same way.  The Haskell side
+// awaits it (Miso.DSL.await).
+(function () {
+  function client() {
+    const c = globalThis["supabase"];
+    if (!c || typeof c.from !== "function")
+      throw new Error(
+        "globalThis.supabase is not a Supabase client: create it with " +
+          "supabase.createClient(url, key) before the app starts"
+      );
+    return c;
   }
-  Promise.resolve(result).then(
-    (r) => {
-      if (r && r.error) errorful(errorMessage(r.error));
-      else successful(r && r.data !== undefined ? r.data : null);
-    },
-    (e) => errorful(errorMessage(e))
-  );
-}
 
-function applyFilters(query, filters) {
-  (filters || []).forEach((filter) => {
-    query = query[filter.operator](filter.column, filter.value);
-  });
-  return query;
-}
+  // AuthError has code and status, PostgrestError code, details and hint
+  // (the HTTP status is the answer's), StorageApiError status and statusCode,
+  // FunctionsHttpError the Response as its context.
+  function toError(e, answer) {
+    const error = {
+      message: e && typeof e.message === "string" ? e.message : String(e),
+    };
+    if (e && typeof e === "object") {
+      // (a network error has an empty code and hint, and status 0: none)
+      if (e.code !== undefined && e.code !== null && e.code !== "") error.code = String(e.code);
+      else if (typeof e.statusCode === "string" && e.statusCode) error.code = e.statusCode;
+      if (typeof e.status === "number" && e.status > 0) error.status = e.status;
+      else if (e.context && typeof e.context.status === "number" && e.context.status > 0)
+        error.status = e.context.status;
+      else if (answer && typeof answer.status === "number" && answer.status > 0)
+        error.status = answer.status;
+      if (typeof e.details === "string" && e.details) error.details = e.details;
+      if (typeof e.hint === "string" && e.hint) error.hint = e.hint;
+    }
+    return error;
+  }
 
-// runSupabase('auth', 'signUp', args, successful, errorful)
-globalThis["runSupabase"] = function (namespace, fnName, args, successful, errorful) {
-  settle(() => globalThis["supabase"][namespace][fnName](...args), successful, errorful);
-};
+  function settle(run) {
+    let result;
+    try {
+      result = run();
+    } catch (e) {
+      return Promise.resolve({ ok: false, error: toError(e) });
+    }
+    return Promise.resolve(result).then(
+      (answer) =>
+        answer && answer.error
+          ? { ok: false, error: toError(answer.error, answer) }
+          : {
+              ok: true,
+              data: answer && answer.data !== undefined ? answer.data : null,
+              count: answer && typeof answer.count === "number" ? answer.count : null,
+            },
+      (e) => ({ ok: false, error: toError(e) })
+    );
+  }
 
-// runSupabaseFrom('storage', bucket, 'upload', args, successful, errorful)
-globalThis["runSupabaseFrom"] = function (namespace, fromArg, fnName, args, successful, errorful) {
-  settle(() => globalThis["supabase"][namespace].from(fromArg)[fnName](...args), successful, errorful);
-};
+  function walk(steps) {
+    let o = client();
+    for (const [name, args] of steps) o = args === undefined ? o[name] : o[name](...args);
+    return o;
+  }
 
-// runSupabaseQuery(table, 'insert', args, successful, errorful)
-globalThis["runSupabaseQuery"] = function (from, fnName, args, successful, errorful) {
-  settle(() => globalThis["supabase"].from(from)[fnName](...args), successful, errorful);
-};
-
-// runSupabaseSelect(table, columns, [filters, { count, head }], successful, errorful)
-globalThis["runSupabaseSelect"] = function (table, columns, args, successful, errorful) {
-  settle(() => {
-    const [filters, options] = args;
-    return applyFilters(globalThis["supabase"].from(table).select(columns, options || {}), filters);
-  }, successful, errorful);
-};
-
-// runSupabaseUpdate(table, [values, filters, { count }], successful, errorful)
-globalThis["runSupabaseUpdate"] = function (table, args, successful, errorful) {
-  settle(() => {
-    const [values, filters, options] = args;
-    return applyFilters(globalThis["supabase"].from(table).update(values, options || {}), filters);
-  }, successful, errorful);
-};
-
-// runSupabaseDelete(table, [filters, { count }], successful, errorful)
-globalThis["runSupabaseDelete"] = function (table, args, successful, errorful) {
-  settle(() => {
-    const [filters, options] = args;
-    return applyFilters(globalThis["supabase"].from(table).delete(options || {}), filters);
-  }, successful, errorful);
-};
+  globalThis["supabaseMiso"] = {
+    run: (steps) => settle(() => walk(steps)),
+  };
+})();

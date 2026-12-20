@@ -1,0 +1,11 @@
+# The integration tests: a miso app that runs supabase-miso against a local
+# Supabase (supabase start, in this directory), in a browser (run.mjs).
+name: supabase-miso-tests
+version: 0.1.0
+main: Main
+source-dirs: [app]
+target: browser
+dependencies:
+  - miso
+  - name: supabase-miso
+    path: ..

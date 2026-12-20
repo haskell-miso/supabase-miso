@@ -34,13 +34,11 @@ module Supabase.Miso.Database
 -----------------------------------------------------------------------------
 import qualified Data.Map.Strict as M
 import           Data.Map.Strict (Map)
-import           Data.Time
 import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
 import           Miso.JSON
 import           Miso.String (MisoString)
 import           Miso hiding (select)
-import           Miso.FFI hiding (select)
 import qualified Miso.DSL
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Core
@@ -153,6 +151,23 @@ instance ToJSVal FilterOperator where
     Is    -> toJSVal ("is" :: MisoString)
     In    -> toJSVal ("in" :: MisoString)
 -----------------------------------------------------------------------------
+-- | The method of a filter, applied to the query as @query.eq(column, value)@.
+filterStep :: Filter -> Step
+filterStep (Filter column op value) = method (operatorName op) (column, value)
+-----------------------------------------------------------------------------
+operatorName :: FilterOperator -> MisoString
+operatorName = \case
+  Eq    -> "eq"
+  Neq   -> "neq"
+  Gt    -> "gt"
+  Gte   -> "gte"
+  Lt    -> "lt"
+  Lte   -> "lte"
+  Like  -> "like"
+  ILike -> "ilike"
+  Is    -> "is"
+  In    -> "in"
+-----------------------------------------------------------------------------
 -- | Filter for building queries
 -- Example: Filter "id" Eq (toJSON (1 :: Int))
 data Filter
@@ -183,15 +198,11 @@ select
   -- ^ Fetch options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-select table args fetchOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  args_ <- toJSVal args
-  fetchOptions_ <- toJSVal fetchOptions
-  runSupabaseQuery table "select" [args_, fetchOptions_] successful_ errorful_
+select table columns fetchOptions =
+  callSupabase [ method "from" [table], method "select" (columns, fetchOptions) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/insert
 insert
@@ -203,15 +214,11 @@ insert
   -- ^ Insert options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-insert table values insertOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  values_ <- toJSVal values
-  insertOptions_ <- toJSVal insertOptions
-  runSupabaseQuery table "insert" [values_, insertOptions_] successful_ errorful_
+insert table values insertOptions =
+  callSupabase [ method "from" [table], method "insert" (values, insertOptions) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/update
 -- Update should always be combined with filters to target specific rows
@@ -227,17 +234,11 @@ updateTable
   -- ^ Update options
   -> (Value -> action)
   -- ^ Response (requires calling .select() on returned data to get updated rows)
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-updateTable table values filters updateOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  values_ <- toJSVal values
-  updateOptions_ <- toJSVal updateOptions
-  filters_ <- toJSVal filters
-  runSupabaseUpdate table [values_, filters_, updateOptions_] successful_ errorful_
-  
+updateTable table values filters updateOptions =
+  callSupabase ([ method "from" [table], method "update" (values, updateOptions) ] ++ map filterStep filters)
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/select
 -- Select with filters applied
@@ -252,15 +253,11 @@ selectWithFilters
   -- ^ Fetch options
   -> (Value -> action)
   -- ^ Response
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-selectWithFilters table args filters fetchOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  filters_ <- toJSVal filters
-  fetchOptions_ <- toJSVal fetchOptions
-  runSupabaseSelect table args [filters_, fetchOptions_] successful_ errorful_
+selectWithFilters table columns filters fetchOptions =
+  callSupabase ([ method "from" [table], method "select" (columns, fetchOptions) ] ++ map filterStep filters)
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/upsert
 -- Upsert performs an INSERT if the row doesn't exist, or UPDATE if it does
@@ -274,15 +271,11 @@ upsert
   -- ^ Upsert options
   -> (Value -> action)
   -- ^ Response (use .select() to return data)
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-upsert table values upsertOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  values_ <- toJSVal values
-  upsertOptions_ <- toJSVal upsertOptions
-  runSupabaseQuery table "upsert" [values_, upsertOptions_] successful_ errorful_
+upsert table values upsertOptions =
+  callSupabase [ method "from" [table], method "upsert" (values, upsertOptions) ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/delete
 -- Delete should always be combined with filters to target specific rows
@@ -296,15 +289,11 @@ deleteFrom
   -- ^ Delete options
   -> (Value -> action)
   -- ^ Response (use .select() to return deleted rows)
-  -> (MisoString -> action)
-  -- ^ Error case
+  -> (SupabaseError -> action)
+  -- ^ Errorful
   -> Effect parent props model action
-deleteFrom table filters deleteOptions successful errorful = withSink $ \sink -> do
-  successful_ <- successCallback sink errorful successful
-  errorful_ <- errorCallback sink errorful
-  filters_ <- toJSVal filters
-  deleteOptions_ <- toJSVal deleteOptions
-  runSupabaseDelete table [filters_, deleteOptions_] successful_ errorful_
+deleteFrom table filters deleteOptions =
+  callSupabase ([ method "from" [table], method "delete" [deleteOptions] ] ++ map filterStep filters)
 -----------------------------------------------------------------------------
 -- * Filter builder helpers
 -----------------------------------------------------------------------------
