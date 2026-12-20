@@ -27,7 +27,7 @@ common wasm
 library
   hs-source-dirs:
     src
-  -- the glue the library calls (globalThis.runSupabase, ...), for every app
+  -- the glue the library calls (globalThis.supabaseMiso), for every app
   js-sources:
     js/supabase-miso.js
   build-depends:
@@ -55,7 +55,7 @@ executable app
   main-is:
     Main.hs
   build-depends:
-    base < 5, miso
+    base < 5, miso, supabase-miso
   hs-source-dirs:
     app
   ghc-options:

@@ -6,10 +6,12 @@ This document provides examples of how to use the database and authentication fu
 
 ### Authentication
 
-- [Sign In with Password](#sign-in-with-password)
-- [Sign Out](#sign-out)
-- [Reset Password](#reset-password)
-- [Listen to Auth State Changes](#listen-to-auth-state-changes)
+- [The auth state](#the-auth-state)
+- [Email and password](#email-and-password)
+- [Magic links and one-time passwords](#magic-links-and-one-time-passwords)
+- [OAuth](#oauth)
+- [Anonymous users](#anonymous-users)
+- [The user and the session](#the-user-and-the-session)
 
 ### Database
 
@@ -24,244 +26,115 @@ This document provides examples of how to use the database and authentication fu
 
 ## Authentication
 
-### Sign In with Password
+`Supabase.Miso.Auth` signs users in and out. Each function takes the action for its answer and one for its error (a `SupabaseError`); most answers can be left to `authStateSub`, which hears every sign in and out. `app/Main.hs` is a whole app with these sign-ins.
 
-The `signInWithPassword` function allows users to sign in with their email and password.
+### The auth state
 
-```haskell
-import Supabase.Miso.Auth
-import Data.Aeson (Value)
-
--- Define your action types
-data Action
-  = SignInSuccess AuthResponse
-  | SignInError MisoString
-  | NoOp
-
--- Sign in a user
-signInUser :: Email -> MisoString -> Effect parent model Action
-signInUser userEmail password = signInWithPassword
-  (SignInCredentials userEmail (Password password))
-  SignInSuccess
-  SignInError
-
--- Example usage in your update function
-update' :: Action -> Model -> Effect parent Model Action
-update' action model = case action of
-  SignInSuccess authResponse ->
-    model <# do
-      Console.log "User signed in successfully!"
-      Console.log (show $ arData authResponse)
-      pure NoOp
-
-  SignInError err ->
-    model <# do
-      Console.error ("Sign in failed: " <> err)
-      pure NoOp
-
-  _ -> noEff model
-```
-
-### Sign Out
-
-The `signOut` function signs out the current user.
-
-```haskell
--- Sign out the current user (global scope - all sessions)
-signOutUser :: Effect parent model Action
-signOutUser = signOut
-  defaultSignOutOptions
-  SignOutSuccess
-  SignOutError
-
--- Sign out only the current session
-signOutCurrentSession :: Effect parent model Action
-signOutCurrentSession = signOut
-  (SignOutOptions (Just Local))
-  SignOutSuccess
-  SignOutError
-
--- Sign out all other sessions except the current one
-signOutOtherSessions :: Effect parent model Action
-signOutOtherSessions = signOut
-  (SignOutOptions (Just Others))
-  SignOutSuccess
-  SignOutError
-
--- Action handlers
-data Action
-  = SignOutSuccess Value
-  | SignOutError MisoString
-  | NoOp
-
-update' :: Action -> Model -> Effect parent Model Action
-update' action model = case action of
-  SignOutSuccess _ ->
-    model <# do
-      Console.log "User signed out successfully!"
-      pure NoOp
-
-  SignOutError err ->
-    model <# do
-      Console.error ("Sign out failed: " <> err)
-      pure NoOp
-
-  _ -> noEff model
-```
-
-### Reset Password
-
-The `resetPasswordForEmail` function sends a password reset email to the user.
-
-```haskell
--- Send a password reset email
-resetUserPassword :: Email -> Effect parent model Action
-resetUserPassword userEmail = resetPasswordForEmail
-  userEmail
-  (ResetPasswordOptions
-    (Just "https://myapp.com/update-password")  -- Redirect URL
-    Nothing)                                      -- Captcha token
-  ResetPasswordSuccess
-  ResetPasswordError
-
--- With all options
-resetUserPasswordWithCaptcha :: Email -> MisoString -> Effect parent model Action
-resetUserPasswordWithCaptcha userEmail captchaToken = resetPasswordForEmail
-  userEmail
-  (ResetPasswordOptions
-    (Just "https://myapp.com/update-password")
-    (Just captchaToken))
-  ResetPasswordSuccess
-  ResetPasswordError
-
--- Action handlers
-data Action
-  = ResetPasswordSuccess Value
-  | ResetPasswordError MisoString
-  | NoOp
-
-update' :: Action -> Model -> Effect parent Model Action
-update' action model = case action of
-  ResetPasswordSuccess _ ->
-    model <# do
-      Console.log "Password reset email sent!"
-      pure NoOp
-
-  ResetPasswordError err ->
-    model <# do
-      Console.error ("Failed to send reset email: " <> err)
-      pure NoOp
-
-  _ -> noEff model
-```
-
-### Listen to Auth State Changes
-
-The `onAuthStateChange` function allows you to listen for authentication state changes across your application.
+`authStateSub` is a `Sub`: it calls back with the event and the session at every change, from the `InitialSession` on (the session supabase-js kept in local storage, or the one a magic link or OAuth brought back in the URL; none when signed out). The listener goes when the component unmounts.
 
 ```haskell
 import Supabase.Miso.Auth
+import Supabase.Miso.Core (SupabaseError (..))
 
--- Define your model to store the subscription
-data Model = Model
-  { modelAuthSubscription :: Maybe Subscription
-  , modelCurrentUser :: Maybe User
-  , modelSession :: Maybe Session
-  }
+data Model = Model { user :: Maybe User, ready :: Bool } deriving Eq
 
--- Define action types
 data Action
-  = InitAuthListener
-  | AuthStateChanged AuthChangeEvent (Maybe Session)
-  | AuthListenerRegistered Subscription
-  | AuthListenerError MisoString
-  | CleanupAuthListener
-  | NoOp
+  = AuthChanged AuthChangeEvent (Maybe Session)
+  | Failed SupabaseError
+  | Ignore
 
--- Initialize the auth state listener
-initAuthListener :: Effect parent Model Action
-initAuthListener = onAuthStateChange
-  AuthStateChanged           -- Callback for auth state changes
-  AuthListenerRegistered     -- Success callback with subscription
-  AuthListenerError          -- Error callback
+app :: App Model Action
+app = (component (Model Nothing False) update_ view_)
+  { subs = [ authStateSub AuthChanged Failed ] }
 
--- Update function to handle auth events
-update' :: Action -> Model -> Effect parent Model Action
-update' action model = case action of
-  InitAuthListener ->
-    model <# initAuthListener
+update_ :: Action -> Effect () () Model Action
+update_ = \case
+  AuthChanged _ session ->
+    modify (\m -> m { user = sessionUser <$> session, ready = True })
+  Failed err ->
+    io_ (consoleError (errMessage err))
+  Ignore ->
+    pure ()
+```
 
-  AuthStateChanged event maybeSession ->
-    let updatedModel = model
-          { modelSession = maybeSession
-          , modelCurrentUser = maybeSession >>= sessionUser
-          }
-    in case event of
-      InitialSession ->
-        updatedModel <# do
-          Console.log "Initial session loaded"
-          pure NoOp
+`onAuthStateChange` is the same as an effect, which answers a `Subscription` to stop it with.
 
-      SignedIn ->
-        updatedModel <# do
-          Console.log "User signed in!"
-          pure NoOp
+### Email and password
 
-      SignedOut ->
-        updatedModel { modelCurrentUser = Nothing, modelSession = Nothing } <# do
-          Console.log "User signed out"
-          pure NoOp
+```haskell
+-- Sign up: no session until the email is confirmed, when the project asks for that
+signUpEmail (SignUpEmail (Email email) password (Just defaultSignUpEmailOptions { sueEmailRedirectTo = Just "https://example.com/" }))
+  SignedUp   -- AuthData -> Action
+  Failed
 
-      PasswordRecovery ->
-        updatedModel <# do
-          Console.log "Password recovery initiated"
-          pure NoOp
+-- Sign in (authStateSub hears it)
+signInWithPassword (SignInCredentials (Email email) (Password password)) (const Ignore) $ \err ->
+  case errCode err of
+    Just "invalid_credentials" -> WrongPassword
+    Just "email_not_confirmed" -> ConfirmFirst
+    _ -> Failed err
 
-      TokenRefreshed ->
-        updatedModel <# do
-          Console.log "Auth token refreshed"
-          pure NoOp
+-- A phone and a password
+signInWithPhonePassword (PhoneCredentials (Phone "15555550123") (Password password)) (const Ignore) Failed
+```
 
-      UserUpdated ->
-        updatedModel <# do
-          Console.log "User profile updated"
-          pure NoOp
+### Magic links and one-time passwords
 
-      UnknownAuthEvent eventName ->
-        updatedModel <# do
-          Console.log ("Unknown auth event: " <> eventName)
-          pure NoOp
+```haskell
+-- Email a sign-in link, which comes back to the redirect URL signed in
+signInWithOtp (OtpEmail (Email email)) defaultOtpOptions { otpEmailRedirectTo = Just "https://example.com/" } LinkSent Failed
 
-  AuthListenerRegistered subscription ->
-    model { modelAuthSubscription = Just subscription } <# do
-      Console.log "Auth state listener registered"
-      pure NoOp
+-- Text a code, then sign in with it
+signInWithOtp (OtpPhone (Phone "15555550123")) defaultOtpOptions CodeSent Failed
+verifyOtp (VerifyPhone (Phone "15555550123") code SmsOtp) (const Ignore) Failed
 
-  AuthListenerError err ->
-    model <# do
-      Console.error ("Auth listener error: " <> err)
-      pure NoOp
+-- An email's code (an email template with {{ .Token }}), or its link's
+-- token hash (a template that links to your page with {{ .TokenHash }})
+verifyOtp (VerifyEmail (Email email) code EmailOtp) (const Ignore) Failed
+verifyOtp (VerifyTokenHash hash EmailOtp) (const Ignore) Failed
 
-  CleanupAuthListener ->
-    case modelAuthSubscription model of
-      Just sub -> model { modelAuthSubscription = Nothing } <# do
-        subUnsubscribe sub  -- Unsubscribe from auth changes
-        Console.log "Auth listener cleaned up"
-        pure NoOp
-      Nothing -> noEff model
+-- Send a sign up's confirmation again
+resend (ResendSignup (Email email)) defaultResendOptions Resent Failed
+```
 
-  _ -> noEff model
+`otpShouldCreateUser = Just False` sends a link only to a user there already.
 
--- In your initialModel
-initialModel :: Model
-initialModel = Model
-  { modelAuthSubscription = Nothing
-  , modelCurrentUser = Nothing
-  , modelSession = Nothing
-  }
+### OAuth
 
--- Don't forget to cleanup when your app unmounts
--- You can call CleanupAuthListener in your cleanup logic
+The provider must be enabled in the project (Authentication > Providers), with the redirect URL in its allow list (Authentication > URL Configuration).
+
+```haskell
+-- The page goes to GitHub, which sends the user back signed in
+signInWithOAuth "github" defaultOAuthOptions { oauthRedirectTo = Just "https://example.com/" } (const Ignore) Failed
+
+-- Scopes, and the URL without going to it
+signInWithOAuth "google" defaultOAuthOptions { oauthScopes = Just "email profile", oauthSkipBrowserRedirect = Just True } GotUrl Failed
+```
+
+### Anonymous users
+
+The project must allow anonymous sign-ins (Authentication > Sign In / Providers). The user is `userIsAnonymous` until it is given an email or a phone with `updateUser`.
+
+```haskell
+signInAnonymously defaultAnonymousOptions (const Ignore) Failed
+
+-- Keep the account: an email (confirmed first, when the project asks for that)
+updateUser defaultUserAttributes { uaEmail = Just (Email email) } UserSaved Failed
+```
+
+### The user and the session
+
+```haskell
+getSession GotSession Failed   -- Maybe Session: kept by supabase-js, not checked with the server
+getUser GotUser Failed         -- User, from the server (an error when signed out)
+
+updateUser defaultUserAttributes { uaData = Just (object [ "name" .= ("Ada" :: MisoString) ]) } GotUser Failed
+updateUser defaultUserAttributes { uaPassword = Just (Password newPassword) } GotUser Failed
+
+resetPasswordForEmail (Email email) defaultResetPasswordOptions { rpoRedirectTo = Just "https://example.com/update-password" } ResetSent Failed
+
+signOut defaultSignOutOptions Ignore Failed              -- this browser
+signOut (SignOutOptions (Just Global)) Ignore Failed     -- every session of the user
 ```
 
 ---

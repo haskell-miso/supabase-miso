@@ -1,17 +1,45 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>supabase-miso</title>
+    <title>Todos</title>
     <!-- supabase-js, and the client (globalThis.supabase), before the app -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
     <script>
+      // The local Supabase of the tests, which has the todos table:
+      // `supabase start` in tests/ (its URL and publishable key, which
+      // `supabase status` shows).  For a project on supabase.com: its URL
+      // (Project Settings > Data API) and publishable key (Project Settings >
+      // API Keys), never the secret key.
       globalThis.supabase = supabase.createClient(
-        "https://your-project.supabase.co", // Project Settings > Data API
-        "sb_publishable_your-key"           // Project Settings > API Keys
+        "http://127.0.0.1:55321",
+        "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
       );
     </script>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; display: flex; justify-content: center; }
+      main { width: min(28rem, 100% - 2rem); padding: 2rem 0; }
+      h1 { font-weight: 600; }
+      section, form { display: flex; flex-direction: column; gap: 0.5rem; }
+      .row { flex-direction: row; display: flex; gap: 0.5rem; align-items: center; }
+      .row > input { flex: 1; }
+      .who { justify-content: space-between; margin-bottom: 1rem; }
+      input, button { font: inherit; padding: 0.5rem 0.75rem; border-radius: 0.375rem; }
+      input { border: 1px solid #8886; }
+      button { border: 1px solid #8886; background: transparent; cursor: pointer; white-space: nowrap; }
+      button[type="submit"] { background: #3ecf8e; border-color: #3ecf8e; color: #111; }
+      .or { text-align: center; opacity: 0.6; margin: 0.5rem 0; }
+      .notice { padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #3ecf8e22; }
+      .problem { padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #e5484d22; }
+      ul { list-style: none; padding: 0; margin: 0.5rem 0 0; }
+      li { display: flex; justify-content: space-between; align-items: center; padding: 0.375rem 0; border-bottom: 1px solid #8883; }
+      li label { display: flex; gap: 0.5rem; align-items: center; cursor: pointer; }
+      .done { text-decoration: line-through; opacity: 0.6; }
+      .delete { padding: 0.25rem 0.5rem; font-size: 0.875rem; opacity: 0.7; }
+      .empty { opacity: 0.6; }
+    </style>
   </head>
   <body>
     <script src="index.js"></script>
