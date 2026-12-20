@@ -506,6 +506,34 @@ tests rid =
         (k (Left "sent"))
         (\e -> k (expect ("no channel" `isInfixOf` fromMisoString (errMessage e)) (errMessage e)))
     )
+  , ( "realtime: a second channelSub of the same name is an error", \k ->
+      startSub ("dup1" :: MisoString) $
+        channelSub "dup" defaultChannelOptions []
+          (\case
+             ChannelSubscribed -> Then $
+               startSub ("dup2" :: MisoString) $
+                 channelSub "dup" defaultChannelOptions []
+                   (\status -> Then $ do
+                      io $ pure $ k $ case status of
+                        ChannelError e -> expect ("open already" `isInfixOf` fromMisoString e) e
+                        _ -> Left (ms (show status))
+                      stopSub ("dup2" :: MisoString)
+                      stopSub ("dup1" :: MisoString))
+             status -> finish "dup1" (k (Left (ms (show status)))))
+    )
+  , ( "realtime: a channelSub stopped and started again subscribes", \k ->
+      startSub ("again1" :: MisoString) $
+        channelSub "again" defaultChannelOptions []
+          (\case
+             ChannelSubscribed -> Then $ do
+               stopSub ("again1" :: MisoString)
+               startSub ("again2" :: MisoString) $
+                 channelSub "again" defaultChannelOptions []
+                   (\case
+                      ChannelSubscribed -> finish "again2" (k (Right "subscribed again"))
+                      status -> finish "again2" (k (Left (ms (show status)))))
+             status -> finish "again1" (k (Left (ms (show status)))))
+    )
   , ( "realtime: stopSub removes the channels", \k ->
       withSink $ \sink -> do
         let go :: Int -> IO ()
@@ -520,6 +548,11 @@ tests rid =
   , ( "edge: invoke a function", \k ->
       invoke "hello" (object [ "name" .= ("miso" :: MisoString) ])
         (\v -> k (expect (field "message" v == Success (String "Hello, miso!")) (encode v)))
+        (k . failWith)
+    )
+  , ( "edge: a string body is sent as JSON", \k ->
+      invoke "hello" ("ada" :: MisoString)
+        (\v -> k (expect (field "message" v == Success (String "Hello, ada!")) (encode v)))
         (k . failWith)
     )
   , ( "edge: a function's error status, and what it answered", \k ->

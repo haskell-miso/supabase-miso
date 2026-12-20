@@ -39,7 +39,6 @@ module Supabase.Miso.Realtime
   , untrack
   ) where
 -----------------------------------------------------------------------------
-import           Control.Exception (SomeException, catch)
 import           Control.Monad (unless)
 import           Data.Foldable (forM_)
 import           Data.IORef (newIORef, readIORef, writeIORef)
@@ -182,6 +181,10 @@ instance FromJSON Change where
 -- | A channel, as a 'Sub': it subscribes with the listeners, reports its
 -- state, and is removed when the component unmounts (or 'stopSub'), with
 -- no more reports.
+--
+-- One 'channelSub' for a name: a second one reports a 'ChannelError'.  One
+-- that starts as another of its name stops (a component that remounts)
+-- waits for that one's channel to go.
 channelSub
   :: MisoString
   -- ^ The channel's name: clients on the same name hear each other
@@ -192,33 +195,48 @@ channelSub
   -> Sub model action
 channelSub topic options listeners onStatus sink = createSub acquire release sink
   where
-    acquire =
-      (Just <$> subscribe) `catch` \e -> do
-        sink (onStatus (ChannelError (ms (show (e :: SomeException)))))
-        pure Nothing
-    subscribe = do
-      glue <- jsg "supabaseMiso"
-      client <- glue # "client" $ ()
-      params <- toJSVal options
-      channel <- client # "channel" $ (topic, params)
-      callbacks <- mapM (listen sink onStatus channel) listeners
-      -- the app stopped the Sub: the channel's closing is not news to it
+    acquire = do
+      -- the app stopped the Sub: the channel calls its callbacks until it
+      -- is removed, but they report nothing
       closing <- newIORef False
-      status <- syncCallback2 $ \status_ err_ -> do
-        name <- fromJSValUnchecked status_
-        message <- errorMessage err_
-        closed <- readIORef closing
-        unless closed $ sink $ onStatus $ case (name :: MisoString) of
-          "SUBSCRIBED" -> ChannelSubscribed
-          "TIMED_OUT" -> ChannelTimedOut
-          "CLOSED" -> ChannelClosed
-          _ -> ChannelError (maybe name id message)
-      _ <- channel # "subscribe" $ [status]
-      pure (client, channel, closing, status : callbacks)
-    release acquired = forM_ acquired $ \(client, channel, closing, callbacks) -> do
+      let report action = do
+            closed <- readIORef closing
+            unless closed (sink action)
+          failed err = do
+            sink (onStatus (ChannelError (errMessage err)))
+            pure Nothing
+      -- the channel of a channelSub of the same name that stopped (a
+      -- component that remounts) goes first
+      callGlue "closed" [topic] >>= \case
+        Left err -> failed err
+        Right _ -> do
+          channelRef <- newIORef jsNull
+          made <- mapM (listen report onStatus (readIORef channelRef)) listeners
+          status <- syncCallback2 $ \status_ err_ -> do
+            name <- fromJSValUnchecked status_
+            message <- errorMessage err_
+            report $ onStatus $ case (name :: MisoString) of
+              "SUBSCRIBED" -> ChannelSubscribed
+              "TIMED_OUT" -> ChannelTimedOut
+              "CLOSED" -> ChannelClosed
+              _ -> ChannelError (maybe name id message)
+          let callbacks = status : map snd made
+          -- at once, with no await (a Sub stopped while it awaited would
+          -- not be released); the glue removes the channel when a listener
+          -- or the subscription fails
+          opened <- trySupabase $ withGlue $ \glue -> do
+            args <- sequence [toJSVal topic, toJSVal options, toJSVal (map fst made), pure status]
+            readAnswer =<< (glue # "open" $ args)
+          case opened of
+            Left err -> do
+              mapM_ (freeFunction . Function) callbacks
+              failed err
+            Right answer -> do
+              writeIORef channelRef (answerData answer)
+              pure (Just (answerData answer, closing, callbacks))
+    release acquired = forM_ acquired $ \(channel, closing, callbacks) -> do
       writeIORef closing True
-      -- the channel calls its callbacks until it is removed
-      _ <- await =<< (client # "removeChannel" $ [channel])
+      _ <- callGlue "remove" [channel]
       mapM_ (freeFunction . Function) callbacks
     errorMessage err_ = do
       isError <- not <$> ((||) <$> isUndefined err_ <*> isNull err_)
@@ -226,8 +244,9 @@ channelSub topic options listeners onStatus sink = createSub acquire release sin
         then Just <$> (fromJSValUnchecked =<< err_ ! "message")
         else pure Nothing
 -----------------------------------------------------------------------------
--- | Add a listener to the channel: the callback it is given.
-listen :: Sink action -> (ChannelStatus -> action) -> JSVal -> Listener action -> IO JSVal
+-- | A listener, for the channel's @on@: @[type, filter, callback]@, and
+-- the callback (to free).  The channel is there once it is open.
+listen :: Sink action -> (ChannelStatus -> action) -> IO JSVal -> Listener action -> IO (JSVal, JSVal)
 listen sink onStatus channel = \case
   OnPostgresChanges changes f -> do
     filter_ <- toJSVal changes
@@ -244,7 +263,8 @@ listen sink onStatus channel = \case
   OnPresenceSync f -> do
     filter_ <- eventFilter "sync"
     on "presence" filter_ =<< syncCallback (do
-      state <- fromJSValUnchecked =<< (channel # "presenceState" $ ())
+      ch <- channel
+      state <- fromJSValUnchecked =<< (ch # "presenceState" $ ())
       sink (f (presences state)))
   OnPresenceJoin f -> do
     filter_ <- eventFilter "join"
@@ -264,10 +284,11 @@ listen sink onStatus channel = \case
       value <- fromJSValUnchecked message
       sink (f value))
   where
-    on :: MisoString -> JSVal -> JSVal -> IO JSVal
+    on :: MisoString -> JSVal -> JSVal -> IO (JSVal, JSVal)
     on type_ filter_ callback = do
-      _ <- channel # "on" $ (type_, filter_, callback)
-      pure callback
+      t <- toJSVal type_
+      spec <- toJSVal [t, filter_, callback]
+      pure (spec, callback)
     eventFilter :: MisoString -> IO JSVal
     eventFilter event = do
       o <- create

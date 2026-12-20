@@ -22,19 +22,21 @@ module Supabase.Miso.Edge
   , defaultInvokeOptions
   ) where
 -----------------------------------------------------------------------------
+import           Control.Monad (unless)
+import           Data.Char (toLower)
 import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
 import           Miso (Effect)
 import           Miso.DSL
 import           Miso.JSON
-import           Miso.String (MisoString)
+import           Miso.String (MisoString, fromMisoString)
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Core
 -----------------------------------------------------------------------------
 data InvokeOptions
   = InvokeOptions
   { ivBody :: Maybe Value
-  -- ^ Sent as JSON
+  -- ^ Sent as JSON (with its Content-Type, unless 'ivHeaders' has one)
   , ivHeaders :: [(MisoString, MisoString)]
   -- ^ More headers (supabase-js sends the user's session)
   , ivMethod :: Maybe MisoString
@@ -49,13 +51,21 @@ defaultInvokeOptions = InvokeOptions Nothing [] Nothing Nothing
 instance ToJSVal InvokeOptions where
   toJSVal InvokeOptions {..} = do
     o <- create
-    forM_ ivBody $ \body -> setProp "body" body o
     headers <- create
+    -- encoded here: supabase-js would send a string as text, and 0, false
+    -- or "" as they are
+    forM_ ivBody $ \body -> do
+      setProp "body" (encode body) o
+      unless (any (isContentType . fst) ivHeaders) $
+        setProp "Content-Type" ("application/json" :: MisoString) headers
     forM_ ivHeaders $ \(name, value) -> setProp name value headers
     setProp "headers" headers o
     forM_ ivMethod $ \m -> setProp "method" m o
     forM_ ivRegion $ \region -> setProp "region" region o
     toJSVal o
+-----------------------------------------------------------------------------
+isContentType :: MisoString -> Bool
+isContentType name = map toLower (fromMisoString name) == "content-type"
 -----------------------------------------------------------------------------
 -- | Call a function with a body (JSON), and decode its answer: JSON, or
 -- text (a 'String').
