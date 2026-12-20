@@ -208,7 +208,8 @@ tests rid =
       -- unsubscribe once both the first event and the subscription came
       io $ do
         state <- newIORef (Nothing, False)
-        let both (Just subscription, True) = subUnsubscribe subscription
+        -- twice: the second does nothing
+        let both (Just subscription, True) = subUnsubscribe subscription >> subUnsubscribe subscription
             both _ = pure ()
             heard event session = ThenIO $ do
               both =<< atomicModifyIORef' state (\(s, _) -> ((s, True), (s, True)))

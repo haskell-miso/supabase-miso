@@ -87,6 +87,7 @@ data Action
   | SetTask MisoString
   | Add
   | Added Todo
+  | NotAdded MisoString SupabaseError
   | Toggle Todo
   | Toggled Todo
   | Delete Todo
@@ -105,7 +106,8 @@ update_ = \case
   AuthChanged _ session -> do
     m <- get
     let user = sessionUser <$> session
-    put m { modelUser = user, modelReady = True }
+    -- signed in: the password is not kept (nor shown again after signing out)
+    put m { modelUser = user, modelReady = True, modelPassword = maybe (modelPassword m) (const "") user }
     when (fmap userId user /= fmap userId (modelUser m)) $
       case user of
         Just _ -> fetchTodos
@@ -163,9 +165,13 @@ update_ = \case
     let task = S.strip (modelTask m)
     unless (S.null task) $ do
       modify (\m' -> m' { modelTask = "" })
-      DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) Added Failed
+      DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) Added (NotAdded task)
   Added todo ->
     modify (\m -> m { modelTodos = modelTodos m ++ [todo] })
+  -- the task back in its field, to try again
+  NotAdded task err -> do
+    modify (\m -> m { modelTask = if S.null (modelTask m) then task else modelTask m })
+    update_ (Failed err)
   Toggle todo ->
     DB.runQuery
       ( DB.from "todos"

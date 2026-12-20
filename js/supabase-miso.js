@@ -50,15 +50,16 @@
       message: e && typeof e.message === "string" ? e.message : String(e),
     };
     if (e && typeof e === "object") {
-      if (e.code !== undefined && e.code !== null) error.code = String(e.code);
-      else if (typeof e.statusCode === "string") error.code = e.statusCode;
-      if (typeof e.status === "number") error.status = e.status;
-      else if (e.context && typeof e.context.status === "number")
+      // (a network error has an empty code and hint, and status 0: none)
+      if (e.code !== undefined && e.code !== null && e.code !== "") error.code = String(e.code);
+      else if (typeof e.statusCode === "string" && e.statusCode) error.code = e.statusCode;
+      if (typeof e.status === "number" && e.status > 0) error.status = e.status;
+      else if (e.context && typeof e.context.status === "number" && e.context.status > 0)
         error.status = e.context.status;
-      else if (answer && typeof answer.status === "number")
+      else if (answer && typeof answer.status === "number" && answer.status > 0)
         error.status = answer.status;
-      if (typeof e.details === "string") error.details = e.details;
-      if (typeof e.hint === "string") error.hint = e.hint;
+      if (typeof e.details === "string" && e.details) error.details = e.details;
+      if (typeof e.hint === "string" && e.hint) error.hint = e.hint;
     }
     return error;
   }
