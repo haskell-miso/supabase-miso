@@ -95,6 +95,17 @@ dependencies:
     rev: <a commit>
 ```
 
+### Example
+
+`app/Main.hs` is a todo list kept in Supabase: sign in with a password, a magic link, GitHub or anonymously, then add, check off and delete todos, which row level security keeps to their user. It uses the tests' local Supabase, which has the table:
+
+```bash
+$ (cd tests && supabase start)
+$ miso dev            # http://localhost:8000
+```
+
+(GitHub needs a [GitHub OAuth app](https://supabase.com/docs/guides/auth/social-login/auth-github), and an `[auth.external.github]` section in `tests/supabase/config.toml` with its client ID and secret.) The `supabase` template of the [miso tool](https://github.com/haskell-miso/cli) is the same app, as a project of its own: `miso new my-app --template supabase`.
+
 ### Tests
 
 `tests/` has integration tests, which run the library in a browser against a local Supabase ([Docker](https://www.docker.com) and the [Supabase CLI](https://supabase.com/docs/guides/local-development)): a miso app (`tests/app/Main.hs`) that depends on the library, and `tests/run.mjs`, which serves it, opens it in a headless Chrome, and prints the results.
@@ -111,26 +122,26 @@ $ node run.mjs        # or: bun run.mjs
 #### Auth
 
 - [x] [Create a new user](https://supabase.com/docs/reference/javascript/auth-signup)
-- [x] [Listen to auth events](https://supabase.com/docs/reference/javascript/auth-onauthstatechange)
-- [ ] [Create an anonymous user](https://supabase.com/docs/reference/javascript/auth-signinanonymously)
-- [x] [Sign in a user](https://supabase.com/docs/reference/javascript/auth-signinwithpassword)
+- [x] [Listen to auth events](https://supabase.com/docs/reference/javascript/auth-onauthstatechange): `authStateSub`, a `Sub`, or `onAuthStateChange`
+- [x] [Create an anonymous user](https://supabase.com/docs/reference/javascript/auth-signinanonymously)
+- [x] [Sign in a user](https://supabase.com/docs/reference/javascript/auth-signinwithpassword): with an email or a phone
 - [ ] [Sign in with ID Token](https://supabase.com/docs/reference/javascript/auth-signinwithidtoken)
-- [ ] [Sign in a user through OTP](https://supabase.com/docs/reference/javascript/auth-signinwithotp)
-- [ ] [Sign in a user through OAuth](https://supabase.com/docs/reference/javascript/auth-signinwithoauth)
+- [x] [Sign in a user through OTP](https://supabase.com/docs/reference/javascript/auth-signinwithotp)
+- [x] [Sign in a user through OAuth](https://supabase.com/docs/reference/javascript/auth-signinwithoauth)
 - [ ] [Sign in a user through SSO](https://supabase.com/docs/reference/javascript/auth-signinwithsso)
 - [ ] [Get user claims from verified JWT](https://supabase.com/docs/reference/javascript/auth-getclaims)
 - [x] [Sign out a user](https://supabase.com/docs/reference/javascript/auth-signout)
 - [x] [Send a password reset request](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail)
-- [ ] [Verify and log in through OTP](https://supabase.com/docs/reference/javascript/auth-verifyotp)
-- [ ] [Retrieve a session](https://supabase.com/docs/reference/javascript/auth-getsession)
+- [x] [Verify and log in through OTP](https://supabase.com/docs/reference/javascript/auth-verifyotp)
+- [x] [Retrieve a session](https://supabase.com/docs/reference/javascript/auth-getsession)
 - [ ] [Retrieve a new session](https://supabase.com/docs/reference/javascript/auth-refreshsession)
-- [ ] [Retrieve a user](https://supabase.com/docs/reference/javascript/auth-getuser)
-- [ ] [Update a user](https://supabase.com/docs/reference/javascript/auth-getuser)
+- [x] [Retrieve a user](https://supabase.com/docs/reference/javascript/auth-getuser)
+- [x] [Update a user](https://supabase.com/docs/reference/javascript/auth-updateuser)
 - [ ] [Retrieve identities linked to a user](https://supabase.com/docs/reference/javascript/auth-getuseridentities)
 - [ ] [Link an identity to a user](https://supabase.com/docs/reference/javascript/auth-linkidentity)
 - [ ] [Unlink an identity from a user](https://supabase.com/docs/reference/javascript/auth-unlinkidentity)
 - [ ] [Send a password reauthentication nonce](https://supabase.com/docs/reference/javascript/auth-reauthentication)
-- [ ] [Resend an OTP](https://supabase.com/docs/reference/javascript/auth-resend)
+- [x] [Resend an OTP](https://supabase.com/docs/reference/javascript/auth-resend)
 - [ ] [Set the session data](https://supabase.com/docs/reference/javascript/auth-setsession)
 - [ ] [Exchange an auth code for a session](https://supabase.com/docs/reference/javascript/auth-exchangecodeforsession)
 - [ ] [Start auto-refresh session (non-browser)](https://supabase.com/docs/reference/javascript/auth-startautorefresh)

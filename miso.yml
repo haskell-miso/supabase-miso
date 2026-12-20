@@ -14,7 +14,7 @@ library:
     - Supabase.Miso.Edge
     - Supabase.Miso.Realtime
     - Supabase.Miso.Storage
-  # the glue the library calls (globalThis.runSupabase, ...), for every app
+  # the glue the library calls (globalThis.supabaseMiso), for every app
   js-sources: [js/supabase-miso.js]
 executables:
   app:

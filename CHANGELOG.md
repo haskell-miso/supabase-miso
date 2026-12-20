@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+Auth (#18):
+
+* `authStateSub`, the auth state as a `Sub` (`createSub`): the event and
+  the session at every change, from `InitialSession` on; the listener goes
+  when the component unmounts (it is added at once, with no await, so a
+  component that unmounts as it mounts leaves none).  `onAuthStateChange`
+  is the same as an effect.
+* Magic links and one-time passwords: `signInWithOtp` (an email or a
+  phone) and `verifyOtp` (an email's or an SMS's code, or a link's token
+  hash); `resend`.
+* `signInWithOAuth` (it answers the provider's URL),
+  `signInAnonymously`, and `signInWithPhonePassword`.
+* `getSession`, `getUser` and `updateUser`.
+* `User` has `userIsAnonymous`; `AuthData`, `User`, `Session`, `Identity`,
+  `IdentityData` and `AppMetadata` derive `Eq`, so a model can hold them.
+* The example app is a todo list with these sign-ins (password, magic link,
+  GitHub, anonymous), on the tests' local Supabase.
+* The tests cover them: the magic link from Mailpit (which `run.mjs`
+  serves to the page), phone sign-ins with a test number, anonymous users.
+
 The query builder (#18):
 
 * Breaking: `Supabase.Miso.Database` builds a query as supabase-js chains

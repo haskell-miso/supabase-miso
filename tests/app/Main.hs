@@ -13,12 +13,14 @@
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------
+import           Control.Concurrent (threadDelay)
 import           Control.Monad (when)
+import           Data.Char (isHexDigit)
 import           Data.Function ((&))
 import           Data.IORef (atomicModifyIORef', newIORef)
-import           Data.List (isInfixOf, isPrefixOf)
+import           Data.List (isInfixOf, isPrefixOf, isSubsequenceOf, tails)
 import qualified Data.Map.Strict as M
-import           Data.Maybe (isJust)
+import           Data.Maybe (isJust, isNothing)
 import           Miso hiding (Object (..))
 import qualified Miso.Html.Element as H
 import qualified Miso.DSL as DSL
@@ -35,7 +37,10 @@ main :: IO ()
 main = startApp defaultEvents app
 -----------------------------------------------------------------------------
 app :: App Model Action
-app = (component (Model [] 0 False "") update_ view_) { mount = Just Load }
+app = (component (Model [] 0 False "" []) update_ view_)
+  { mount = Just Load
+  , subs = [ authStateSub (\event _ -> AuthChanged event) (AuthChanged . UnknownAuthEvent . ("error: " <>) . errMessage) ]
+  }
 -----------------------------------------------------------------------------
 type Eff = Effect () () Model Action
 -----------------------------------------------------------------------------
@@ -52,6 +57,8 @@ data Model
   , current  :: Int
   , finished :: Bool
   , runId    :: MisoString
+  , authEvents :: [AuthChangeEvent]
+  -- ^ What authStateSub saw
   } deriving (Eq)
 -----------------------------------------------------------------------------
 data Action
@@ -60,6 +67,7 @@ data Action
   | Then Eff
   | ThenIO (IO Action)
   | Done Int Check
+  | AuthChanged AuthChangeEvent
   | Ignore
 -----------------------------------------------------------------------------
 update_ :: Action -> Eff
@@ -79,6 +87,8 @@ update_ = \case
           outcome = either (Outcome name False) (Outcome name True) check
       put m { outcomes = outcomes m ++ [outcome], current = i + 1 }
       start (i + 1) (runId m)
+  AuthChanged event ->
+    modify (\m -> m { authEvents = authEvents m ++ [event] })
   Ignore -> pure ()
 -----------------------------------------------------------------------------
 start :: Int -> MisoString -> Eff
@@ -127,6 +137,38 @@ data Todo
 instance FromJSON Todo where
   parseJSON = withObject "Todo" $ \o ->
     Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete"
+-----------------------------------------------------------------------------
+-- | The token hash of the newest magic link sent to the email, from the
+-- local Supabase's Mailpit (which run.mjs serves at /mailpit).
+magicLinkTokenHash :: MisoString -> IO (Either MisoString MisoString)
+magicLinkTokenHash to = go (20 :: Int)
+  where
+    go 0 = pure (Left ("no magic link was sent to " <> to))
+    go n = do
+      found <- fetchJSON ("/mailpit/api/v1/search?query=to:" <> to)
+      case field "messages" found of
+        Success (Array (message : _)) ->
+          case field "ID" message of
+            Success (String messageId) -> do
+              body <- fetchJSON ("/mailpit/api/v1/message/" <> messageId)
+              pure $ case field "Text" body of
+                Success (String text_) ->
+                  maybe (Left text_) (Right . ms) (tokenHash (fromMisoString text_))
+                _ -> Left (encode body)
+            _ -> pure (Left (encode message))
+        _ -> do
+          threadDelay 250000
+          go (n - 1)
+    tokenHash text_ =
+      case [ drop 6 t | t <- tails text_, "token=" `isPrefixOf` t ] of
+        t : _ -> Just (takeWhile isHexDigit t)
+        [] -> Nothing
+-----------------------------------------------------------------------------
+fetchJSON :: MisoString -> IO Value
+fetchJSON url = do
+  window <- jsg "window"
+  response <- await =<< (window # "fetch" $ [url])
+  fromJSValUnchecked =<< await =<< (response # "json" $ ())
 -----------------------------------------------------------------------------
 -- | A field of an object.
 field :: MisoString -> Value -> Result Value
@@ -329,11 +371,91 @@ tests rid =
         (\_ -> k (Left "downloaded a missing file"))
         (\e -> k (expect (errStatus e == Just 400 || errStatus e == Just 404) (showError e)))
     )
+  , ( "auth: getSession answers the session", \k ->
+      getSession
+        (\session -> k (expect (fmap (userEmail . sessionUser) session == Just email) (ms (show (fmap (userEmail . sessionUser) session)))))
+        (k . failWith)
+    )
+  , ( "auth: getUser answers the user", \k ->
+      getUser
+        (\user -> k (expect (userEmail user == email && not (userIsAnonymous user)) (userEmail user)))
+        (k . failWith)
+    )
+  , ( "auth: updateUser sets the user metadata", \k ->
+      updateUser defaultUserAttributes { uaData = Just (object [ "name" .= ("Ada" :: MisoString) ]) }
+        (\user -> k (expect (M.lookup "name" (userUserMetadata user) == Just (String "Ada")) (encode (userUserMetadata user))))
+        (k . failWith)
+    )
+  , ( "auth: authStateSub saw the changes", \k -> do
+      events <- authEvents <$> get
+      let seen = ms (show events)
+      io (pure (k (expect (take 1 events == [InitialSession] && [SignedOut, SignedIn, UserUpdated] `isSubsequenceOf` events) seen)))
+    )
+  , ( "auth: signInWithOAuth answers the provider's URL", \k ->
+      signInWithOAuth "github" defaultOAuthOptions { oauthSkipBrowserRedirect = Just True, oauthScopes = Just "read:user" }
+        (\url -> k (expect ("/authorize?provider=github" `isInfixOf` fromMisoString url) url))
+        (k . failWith)
+    )
+  , ( "auth: a magic link, verified with its token hash", \k ->
+      signInWithOtp (OtpEmail (Email email)) defaultOtpOptions { otpShouldCreateUser = Just False }
+        (Then $ withSink $ \sink ->
+          magicLinkTokenHash email >>= \case
+            Left err -> sink (k (Left err))
+            Right hash -> sink $ Then $
+              verifyOtp (VerifyTokenHash hash EmailOtp)
+                (\d -> k (expect (isJust (adSession d) && userEmail (adUser d) == email) (userEmail (adUser d))))
+                (k . failWith))
+        (k . failWith)
+    )
+  , ( "auth: resend", \k ->
+      resend (ResendSignup (Email email)) defaultResendOptions (k (Right "sent")) (k . failWith)
+    )
+  , ( "auth: sign up with a phone and a password", \k ->
+      signUpPhone (SignUpPhone (Phone phone) password Nothing)
+        (\d -> k (expect (isJust (adSession d) && userPhone (adUser d) == phone) (userPhone (adUser d))))
+        (k . failWith)
+    )
+  , ( "auth: sign in with a phone and a password", \k ->
+      signOut defaultSignOutOptions
+        (Then $ signInWithPhonePassword (PhoneCredentials (Phone phone) (Password password))
+          (\d -> k (expect (isJust (adSession d) && userPhone (adUser d) == phone) (userPhone (adUser d))))
+          (k . failWith))
+        (k . failWith)
+    )
+  , ( "auth: a phone's one-time password", \k ->
+      signInWithOtp (OtpPhone (Phone testPhone)) defaultOtpOptions
+        (Then $ verifyOtp (VerifyPhone (Phone testPhone) "123456" SmsOtp)
+          (\d -> k (expect (isJust (adSession d) && userPhone (adUser d) == testPhone) (userPhone (adUser d))))
+          (k . failWith))
+        (k . failWith)
+    )
+  , ( "auth: a wrong one-time password is otp_expired", \k ->
+      verifyOtp (VerifyPhone (Phone testPhone) "000000" SmsOtp)
+        (\_ -> k (Left "signed in"))
+        (\e -> k (expect (errCode e == Just "otp_expired" && errStatus e == Just 403) (showError e)))
+    )
+  , ( "auth: sign in anonymously", \k ->
+      signInAnonymously defaultAnonymousOptions
+        (\d -> k (expect (isJust (adSession d) && userIsAnonymous (adUser d)) (ms (show (userIsAnonymous (adUser d))))))
+        (k . failWith)
+    )
+  , ( "auth: signed out, getSession answers none and getUser an error", \k ->
+      signOut defaultSignOutOptions
+        (Then $ getSession
+          (\session -> Then $ getUser
+            (\user -> k (Left (userEmail user)))
+            (\e -> k (expect (isNothing session) (errMessage e))))
+          (k . failWith))
+        (k . failWith)
+    )
   ]
   where
     email = "test-" <> rid <> "@example.com"
     password = "a password for the tests"
     milk = "milk-" <> rid
+    -- a new phone each run, and the test number of supabase/config.toml
+    phone = "1555" <> ms (reverse (take 7 (reverse (fromMisoString rid :: String))))
+    testPhone = "4152127777"
     [a, b, c, d] = [ t <> "-" <> rid | t <- ["a", "b", "c", "d"] ]
     path = rid <> "/hello.txt"
     isUrl = \case

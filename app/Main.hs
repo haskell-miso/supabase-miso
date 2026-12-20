@@ -1,16 +1,279 @@
 -----------------------------------------------------------------------------
-{-# LANGUAGE OverloadedStrings   #-}
-{-# LANGUAGE CPP #-}
+{-# LANGUAGE CPP               #-}
+{-# LANGUAGE LambdaCase        #-}
+{-# LANGUAGE OverloadedStrings #-}
+-----------------------------------------------------------------------------
+-- | A todo list kept in Supabase.  Sign in with a password, a magic link,
+-- GitHub, or anonymously; then add, check off and delete todos, which row
+-- level security keeps to their user.
+--
+-- static/index.html makes the client (globalThis.supabase), and
+-- tests/supabase/migrations has the table.
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------
-import Miso
+import           Control.Monad (unless, when)
+import           Data.Function ((&))
+import           Miso hiding (Object (..))
+import qualified Miso.Html.Element as H
+import qualified Miso.Html.Event as E
+import qualified Miso.Html.Property as P
+import           Miso.JSON
+import qualified Miso.String as S
+-----------------------------------------------------------------------------
+import           Supabase.Miso.Auth
+import           Supabase.Miso.Core (SupabaseError (..))
+import qualified Supabase.Miso.Database as DB
 -----------------------------------------------------------------------------
 #ifdef WASM
 foreign export javascript "hs_start" main :: IO ()
 #endif
 -----------------------------------------------------------------------------
--- | The page (static/index.html) makes the client, globalThis.supabase.
 main :: IO ()
-main = startApp defaultEvents (component () noop (\() -> "foo"))
+main = startApp defaultEvents app
+-----------------------------------------------------------------------------
+app :: App Model Action
+app = (component emptyModel update_ view_)
+  { subs = [ authStateSub AuthChanged Failed ]
+  , mount = Just Start
+  }
+-----------------------------------------------------------------------------
+-- | A row of the todos table.
+data Todo
+  = Todo
+  { todoId   :: Int
+  , todoTask :: MisoString
+  , todoDone :: Bool
+  } deriving (Eq)
+-----------------------------------------------------------------------------
+instance FromJSON Todo where
+  parseJSON = withObject "Todo" $ \o ->
+    Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete"
+-----------------------------------------------------------------------------
+data Model
+  = Model
+  { modelUser     :: Maybe User
+  -- ^ The signed in user
+  , modelReady    :: Bool
+  -- ^ The auth state is known (authStateSub's first event)
+  , modelPage     :: MisoString
+  -- ^ This page's URL: where a magic link, or GitHub, sends the user back
+  , modelEmail    :: MisoString
+  , modelPassword :: MisoString
+  , modelTodos    :: [Todo]
+  , modelTask     :: MisoString
+  , modelNotice   :: Maybe MisoString
+  , modelProblem  :: Maybe MisoString
+  } deriving (Eq)
+-----------------------------------------------------------------------------
+emptyModel :: Model
+emptyModel = Model Nothing False "" "" "" [] "" Nothing Nothing
+-----------------------------------------------------------------------------
+data Action
+  = Start
+  | SetPage MisoString
+  | AuthChanged AuthChangeEvent (Maybe Session)
+  | SetEmail MisoString
+  | SetPassword MisoString
+  | SignIn
+  | SignUp
+  | SignedUp AuthData
+  | SendLink
+  | LinkSent
+  | WithGitHub
+  | Anonymously
+  | SignOut
+  | GotTodos [Todo]
+  | SetTask MisoString
+  | Add
+  | Added Todo
+  | NotAdded MisoString SupabaseError
+  | Toggle Todo
+  | Toggled Todo
+  | Delete Todo
+  | Deleted Int
+  | Failed SupabaseError
+  | Ignore
+-----------------------------------------------------------------------------
+update_ :: Action -> Effect () () Model Action
+update_ = \case
+  Start ->
+    io (SetPage <$> currentPage)
+  SetPage page ->
+    modify (\m -> m { modelPage = page })
+  -- authStateSub: the session at start (from local storage, or from the
+  -- URL a magic link or GitHub came back to), then at every sign in or out
+  AuthChanged _ session -> do
+    m <- get
+    let user = sessionUser <$> session
+    -- signed in: the password is not kept (nor shown again after signing out)
+    put m { modelUser = user, modelReady = True, modelPassword = maybe (modelPassword m) (const "") user }
+    when (fmap userId user /= fmap userId (modelUser m)) $
+      case user of
+        Just _ -> fetchTodos
+        Nothing -> modify (\m' -> m' { modelTodos = [] })
+  SetEmail email ->
+    modify (\m -> m { modelEmail = email })
+  SetPassword password ->
+    modify (\m -> m { modelPassword = password })
+  -- authStateSub hears a sign in, so its answer is not needed
+  SignIn -> do
+    clearMessages
+    m <- get
+    signInWithPassword
+      (SignInCredentials (Email (modelEmail m)) (Password (modelPassword m)))
+      (const Ignore)
+      Failed
+  SignUp -> do
+    clearMessages
+    m <- get
+    let options = defaultSignUpEmailOptions { sueEmailRedirectTo = Just (modelPage m) }
+    signUpEmail (SignUpEmail (Email (modelEmail m)) (modelPassword m) (Just options)) SignedUp Failed
+  -- no session until the email is confirmed, when the project asks for that
+  SignedUp authData ->
+    case adSession authData of
+      Nothing -> notice "Check your email for the link that confirms your account."
+      Just _ -> pure ()
+  SendLink -> do
+    clearMessages
+    m <- get
+    signInWithOtp (OtpEmail (Email (modelEmail m)))
+      defaultOtpOptions { otpEmailRedirectTo = Just (modelPage m) }
+      LinkSent
+      Failed
+  LinkSent ->
+    notice "Check your email for the sign-in link."
+  -- the page goes to GitHub, which sends the user back here
+  WithGitHub -> do
+    clearMessages
+    m <- get
+    signInWithOAuth "github" defaultOAuthOptions { oauthRedirectTo = Just (modelPage m) } (const Ignore) Failed
+  Anonymously -> do
+    clearMessages
+    signInAnonymously defaultAnonymousOptions (const Ignore) Failed
+  SignOut -> do
+    clearMessages
+    signOut defaultSignOutOptions Ignore Failed
+  GotTodos todos ->
+    modify (\m -> m { modelTodos = todos })
+  SetTask task ->
+    modify (\m -> m { modelTask = task })
+  -- insert the row, and answer it, with its id
+  Add -> do
+    clearMessages
+    m <- get
+    let task = S.strip (modelTask m)
+    unless (S.null task) $ do
+      modify (\m' -> m' { modelTask = "" })
+      DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= task ]) & DB.select "*" & DB.single) Added (NotAdded task)
+  Added todo ->
+    modify (\m -> m { modelTodos = modelTodos m ++ [todo] })
+  -- the task back in its field, to try again
+  NotAdded task err -> do
+    modify (\m -> m { modelTask = if S.null (modelTask m) then task else modelTask m })
+    update_ (Failed err)
+  Toggle todo ->
+    DB.runQuery
+      ( DB.from "todos"
+      & DB.update (object [ "is_complete" .= not (todoDone todo) ])
+      & DB.eq "id" (todoId todo)
+      & DB.select "*"
+      & DB.single
+      )
+      Toggled
+      Failed
+  Toggled todo ->
+    modify (\m -> m { modelTodos = [ if todoId t == todoId todo then todo else t | t <- modelTodos m ] })
+  Delete todo ->
+    DB.runQuery_ (DB.from "todos" & DB.delete & DB.eq "id" (todoId todo)) (Deleted (todoId todo)) Failed
+  Deleted i ->
+    modify (\m -> m { modelTodos = filter ((/= i) . todoId) (modelTodos m) })
+  Failed err ->
+    modify (\m -> m { modelNotice = Nothing, modelProblem = Just (errMessage err) })
+  Ignore ->
+    pure ()
+-----------------------------------------------------------------------------
+-- | The user's todos (row level security answers only theirs), oldest first.
+fetchTodos :: Effect () () Model Action
+fetchTodos =
+  DB.runQuery (DB.from "todos" & DB.select "*" & DB.order "inserted_at" DB.Asc) GotTodos Failed
+-----------------------------------------------------------------------------
+clearMessages :: Effect () () Model Action
+clearMessages = modify (\m -> m { modelNotice = Nothing, modelProblem = Nothing })
+-----------------------------------------------------------------------------
+notice :: MisoString -> Effect () () Model Action
+notice message = modify (\m -> m { modelNotice = Just message })
+-----------------------------------------------------------------------------
+-- | This page's URL, without its query or fragment.
+currentPage :: IO MisoString
+currentPage = do
+  location <- jsg "location"
+  origin <- fromJSValUnchecked =<< location ! "origin"
+  path <- fromJSValUnchecked =<< location ! "pathname"
+  pure (origin <> path)
+-----------------------------------------------------------------------------
+view_ :: Model -> View () () Model Action
+view_ m = H.main_ []
+  [ H.h1_ [] [ "Todos" ]
+  , maybe (text "") (\message -> H.p_ [ P.class_ "notice" ] [ text message ]) (modelNotice m)
+  , maybe (text "") (\message -> H.p_ [ P.class_ "problem" ] [ text message ]) (modelProblem m)
+  , if not (modelReady m)
+      then H.p_ [] [ "Loading..." ]
+      else maybe (signInView m) (todosView m) (modelUser m)
+  ]
+-----------------------------------------------------------------------------
+signInView :: Model -> View () () Model Action
+signInView m = H.section_ []
+  [ H.form_ [ E.onSubmit SignIn ]
+    [ H.input_
+      [ P.type_ "email", P.placeholder_ "Email", P.autocomplete_ "email"
+      , P.value_ (modelEmail m), E.onInput SetEmail
+      ]
+    , H.input_
+      [ P.type_ "password", P.placeholder_ "Password"
+      , P.value_ (modelPassword m), E.onInput SetPassword
+      ]
+    , H.div_ [ P.class_ "row" ]
+      [ H.button_ [ P.type_ "submit" ] [ "Sign in" ]
+      , H.button_ [ P.type_ "button", E.onClick SignUp ] [ "Sign up" ]
+      ]
+    ]
+  , H.p_ [ P.class_ "or" ] [ "or" ]
+  , H.button_ [ E.onClick SendLink ] [ "Email me a sign-in link" ]
+  , H.button_ [ E.onClick WithGitHub ] [ "Continue with GitHub" ]
+  , H.button_ [ E.onClick Anonymously ] [ "Try it without an account" ]
+  ]
+-----------------------------------------------------------------------------
+todosView :: Model -> User -> View () () Model Action
+todosView m user = H.section_ []
+  [ H.div_ [ P.class_ "row who" ]
+    [ H.span_ [] [ text (whoIs user) ]
+    , H.button_ [ E.onClick SignOut ] [ "Sign out" ]
+    ]
+  , H.form_ [ P.class_ "row", E.onSubmit Add ]
+    [ H.input_
+      [ P.placeholder_ "What needs doing?", P.autofocus_ True
+      , P.value_ (modelTask m), E.onInput SetTask
+      ]
+    , H.button_ [ P.type_ "submit" ] [ "Add" ]
+    ]
+  , if null (modelTodos m)
+      then H.p_ [ P.class_ "empty" ] [ "Nothing to do." ]
+      else H.ul_ [] (map todoView (modelTodos m))
+  ]
+-----------------------------------------------------------------------------
+todoView :: Todo -> View () () Model Action
+todoView todo = H.li_ []
+  [ H.label_ []
+    [ H.input_ [ P.type_ "checkbox", P.checked_ (todoDone todo), E.onClick (Toggle todo) ]
+    , H.span_ [ P.class_ (if todoDone todo then "done" else "") ] [ text (todoTask todo) ]
+    ]
+  , H.button_ [ P.class_ "delete", E.onClick (Delete todo) ] [ "Delete" ]
+  ]
+-----------------------------------------------------------------------------
+whoIs :: User -> MisoString
+whoIs user
+  | userIsAnonymous user = "Signed in anonymously"
+  | not (S.null (userEmail user)) = "Signed in as " <> userEmail user
+  | otherwise = "Signed in as " <> userPhone user
 -----------------------------------------------------------------------------

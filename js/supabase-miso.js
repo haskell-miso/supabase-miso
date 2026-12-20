@@ -7,7 +7,9 @@
 // supabase.storage.from('avatars').upload(path, file) is
 //   [['storage'], ['from', ['avatars']], ['upload', [path, file]]]
 //
-// supabaseMiso.run(steps) answers a promise that does not reject:
+// supabaseMiso.run(steps) answers a promise that does not reject (and
+// supabaseMiso.runNow(steps), for an answer that is not a promise, answers
+// at once):
 //   { ok: true, data, count }  the answer's data (null when it has none), and
 //                              its count (null unless the query asked for one)
 //   { ok: false, error }       { message, code, status, details, hint }, the
@@ -56,17 +58,26 @@
     } catch (e) {
       return Promise.resolve({ ok: false, error: toError(e) });
     }
-    return Promise.resolve(result).then(
-      (answer) =>
-        answer && answer.error
-          ? { ok: false, error: toError(answer.error, answer) }
-          : {
-              ok: true,
-              data: answer && answer.data !== undefined ? answer.data : null,
-              count: answer && typeof answer.count === "number" ? answer.count : null,
-            },
-      (e) => ({ ok: false, error: toError(e) })
-    );
+    return Promise.resolve(result).then(read, (e) => ({ ok: false, error: toError(e) }));
+  }
+
+  // settle, for an answer that is not a promise (onAuthStateChange): at once
+  function settleNow(run) {
+    try {
+      return read(run());
+    } catch (e) {
+      return { ok: false, error: toError(e) };
+    }
+  }
+
+  function read(answer) {
+    return answer && answer.error
+      ? { ok: false, error: toError(answer.error, answer) }
+      : {
+          ok: true,
+          data: answer && answer.data !== undefined ? answer.data : null,
+          count: answer && typeof answer.count === "number" ? answer.count : null,
+        };
   }
 
   function walk(steps) {
@@ -77,5 +88,6 @@
 
   globalThis["supabaseMiso"] = {
     run: (steps) => settle(() => walk(steps)),
+    runNow: (steps) => settleNow(() => walk(steps)),
   };
 })();

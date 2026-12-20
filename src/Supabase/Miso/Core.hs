@@ -31,6 +31,7 @@ module Supabase.Miso.Core
   , callSupabase_
   , callSupabaseWith
   , runSteps
+  , runStepsNow
   , withGlue
   , readAnswer
   , trySupabase
@@ -104,8 +105,18 @@ data Answer
 -- | Run the steps from the client, and await the answer.
 runSteps :: [Step] -> IO (Either SupabaseError Answer)
 runSteps steps = trySupabase $ withGlue $ \glue -> do
-  steps_ <- toJSVal =<< mapM stepJSVal steps
+  steps_ <- stepsJSVal steps
   readAnswer =<< await =<< (glue # "run" $ [steps_])
+-----------------------------------------------------------------------------
+-- | 'runSteps', for an answer that is not a promise (@onAuthStateChange@):
+-- it answers at once, with no await.
+runStepsNow :: [Step] -> IO (Either SupabaseError Answer)
+runStepsNow steps = trySupabase $ withGlue $ \glue -> do
+  steps_ <- stepsJSVal steps
+  readAnswer =<< (glue # "runNow" $ [steps_])
+-----------------------------------------------------------------------------
+stepsJSVal :: [Step] -> IO JSVal
+stepsJSVal steps = toJSVal =<< mapM stepJSVal steps
   where
     stepJSVal = \case
       Get name -> toJSVal [name]

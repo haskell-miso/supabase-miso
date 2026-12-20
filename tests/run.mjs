@@ -8,9 +8,14 @@
 //   node run.mjs        # or: bun run.mjs
 //
 // CHROME is the browser (google-chrome-stable, google-chrome or chromium,
-// the first that runs), SUPABASE the supabase CLI; SUPABASE_URL and
-// SUPABASE_KEY default to the ones `supabase status` shows (the publishable
-// key, or the anon key of an older CLI).  TEST_TIMEOUT is in seconds.
+// the first that runs), SUPABASE the supabase CLI; SUPABASE_URL,
+// SUPABASE_KEY and MAILPIT_URL default to the ones `supabase status` shows
+// (the publishable key, or the anon key of an older CLI).  TEST_TIMEOUT is
+// in seconds.
+//
+// The page reads the emails Supabase sent (a magic link) from Mailpit,
+// which this server serves at /mailpit/: Mailpit's API allows no other
+// origin.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -40,13 +45,18 @@ function supabaseStatus() {
 
 let url = process.env.SUPABASE_URL;
 let key = process.env.SUPABASE_KEY;
-if (!url || !key) {
+let mailpit = process.env.MAILPIT_URL;
+if (!url || !key || !mailpit) {
   const status = supabaseStatus();
   url ||= status.API_URL;
   key ||= status.PUBLISHABLE_KEY || status.ANON_KEY;
+  mailpit ||= status.MAILPIT_URL || status.INBUCKET_URL;
 }
-if (!url || !key) {
-  console.error("no Supabase URL or key: run supabase start in tests/, or set SUPABASE_URL and SUPABASE_KEY");
+if (!url || !key || !mailpit) {
+  console.error(
+    "no Supabase URL, key or Mailpit URL: run supabase start in tests/, " +
+      "or set SUPABASE_URL, SUPABASE_KEY and MAILPIT_URL"
+  );
   process.exit(1);
 }
 
@@ -58,6 +68,18 @@ const types = {
   ".json": "application/json",
 };
 const server = createServer(async (req, res) => {
+  if (req.url.startsWith("/mailpit/")) {
+    try {
+      const upstream = await fetch(mailpit + req.url.slice("/mailpit".length));
+      res.writeHead(upstream.status, {
+        "content-type": upstream.headers.get("content-type") || "application/json",
+      });
+      res.end(Buffer.from(await upstream.arrayBuffer()));
+    } catch (e) {
+      res.writeHead(502).end(String(e));
+    }
+    return;
+  }
   let path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   if (path.endsWith("/")) path += "index.html";
   const file = normalize(join(publicDir, path));
