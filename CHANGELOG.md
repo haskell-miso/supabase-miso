@@ -82,7 +82,10 @@ Fixes, checked against supabase-js 2.117.3:
   and the error callback gets the error's message, also when the request
   fails (a rejected promise) or the call throws, and when the glue is not
   loaded (a JS exception would stop the MicroHs runtime, so the glue
-  answers its errors, and is not called when it is missing).
+  answers its errors, and is not called when it is missing).  A network
+  error has no code, hint or status (it had "", "" and 0).
+* A `Subscription`'s `subUnsubscribe` stops it once: again does nothing
+  (it freed the listener again).
 * `onAuthStateChange` and `getPublicUrl` no longer throw (their results are
   not promises).  The auth listener gets the event and the session, and the
   subscription's `unsubscribe` works.
