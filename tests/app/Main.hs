@@ -14,11 +14,13 @@
 module Main where
 -----------------------------------------------------------------------------
 import           Control.Monad (when)
+import           Data.IORef (atomicModifyIORef', newIORef)
 import           Data.List (isInfixOf, isPrefixOf)
 import qualified Data.Map.Strict as M
 import           Data.Maybe (isJust)
 import           Miso hiding (Object (..))
 import qualified Miso.Html.Element as H
+import qualified Miso.DSL as DSL
 import qualified Miso.Html.Property as P
 import           Miso.JSON
 import           Miso.String (MisoString, fromMisoString, ms)
@@ -152,10 +154,29 @@ tests rid =
         (k . failWith)
     )
   , ( "auth: onAuthStateChange gives the session", \k ->
-      onAuthStateChange
-        (\event session -> k (expect (event == InitialSession && isJust session) (ms (show event))))
-        (\_ -> Ignore)
-        (k . failWith)
+      -- unsubscribe once both the first event and the subscription came
+      io $ do
+        state <- newIORef (Nothing, False)
+        let both (Just subscription, True) = subUnsubscribe subscription
+            both _ = pure ()
+            heard event session = ThenIO $ do
+              both =<< atomicModifyIORef' state (\(s, _) -> ((s, True), (s, True)))
+              pure (k (expect (event == InitialSession && isJust session) (ms (show event))))
+            subscribed subscription = ThenIO $ do
+              both =<< atomicModifyIORef' state (\(_, e) -> ((Just subscription, e), (Just subscription, e)))
+              pure Ignore
+        pure (Then (onAuthStateChange heard subscribed (k . failWith)))
+    )
+  , ( "errors: without the glue, a call is an error", \k ->
+      withSink $ \sink -> do
+        global <- DSL.Object <$> jsg "globalThis"
+        glue <- jsg "supabaseMiso"
+        setProp "supabaseMiso" jsNull global
+        result <- runSteps [ Get "auth" ]
+        setProp "supabaseMiso" glue global
+        sink $ k $ case result of
+          Left e -> expect ("supabase-miso: " `isPrefixOf` fromMisoString (errMessage e)) (showError e)
+          Right _ -> Left "an answer without the glue"
     )
   , ( "database: insert answers no data", \k ->
       insert "todos" (object [ "task" .= task ]) (InsertOptions Nothing Nothing)

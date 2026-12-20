@@ -31,10 +31,15 @@ module Supabase.Miso.Core
   , callSupabase_
   , callSupabaseWith
   , runSteps
+  , withGlue
+  , readAnswer
+  , trySupabase
   , Answer (..)
   , decodeJSVal
   ) where
 -----------------------------------------------------------------------------
+import Control.Exception (SomeAsyncException, SomeException, catch, displayException, fromException, throwIO)
+import Data.Maybe (isJust)
 import Miso (Effect, withSink)
 import Miso.DSL
 import Miso.JSON
@@ -98,10 +103,31 @@ data Answer
 -----------------------------------------------------------------------------
 -- | Run the steps from the client, and await the answer.
 runSteps :: [Step] -> IO (Either SupabaseError Answer)
-runSteps steps = do
+runSteps steps = trySupabase $ withGlue $ \glue -> do
   steps_ <- toJSVal =<< mapM stepJSVal steps
+  readAnswer =<< await =<< (glue # "run" $ [steps_])
+  where
+    stepJSVal = \case
+      Get name -> toJSVal [name]
+      Call name makeArgs -> do
+        name_ <- toJSVal name
+        args_ <- toJSVal =<< makeArgs
+        toJSVal [name_, args_]
+-----------------------------------------------------------------------------
+-- | Call the glue (@globalThis.supabaseMiso@), or answer an error when it is
+-- not loaded: calling it then would throw, and a JS exception stops the
+-- MicroHs runtime.  (The glue answers its own errors, and never throws.)
+withGlue :: (JSVal -> IO (Either SupabaseError a)) -> IO (Either SupabaseError a)
+withGlue call = do
   glue <- jsg "supabaseMiso"
-  answer <- await =<< (glue # "run" $ [steps_])
+  missing <- (||) <$> isUndefined glue <*> isNull glue
+  if missing
+    then pure (Left (supabaseError "supabase-miso: its glue (js/supabase-miso.js) is not loaded"))
+    else call glue
+-----------------------------------------------------------------------------
+-- | The glue's answer: @{ ok: true, data, count }@ or @{ ok: false, error }@.
+readAnswer :: JSVal -> IO (Either SupabaseError Answer)
+readAnswer answer = do
   ok <- fromJSValUnchecked =<< answer ! "ok"
   if ok
     then do
@@ -115,13 +141,16 @@ runSteps steps = do
       pure $ Left $ case fromJSON err of
         Success e -> e
         Error msg -> supabaseError (ms msg)
-  where
-    stepJSVal = \case
-      Get name -> toJSVal [name]
-      Call name makeArgs -> do
-        name_ <- toJSVal name
-        args_ <- toJSVal =<< makeArgs
-        toJSVal [name_, args_]
+-----------------------------------------------------------------------------
+-- | Run a call, with an exception on this side (an argument that cannot
+-- be made, an answer that cannot be read; a JS exception, with GHC) as an
+-- error, so the error callback hears of it.  An asynchronous exception (the
+-- thread was killed) is not an error: it is thrown on.
+trySupabase :: IO (Either SupabaseError a) -> IO (Either SupabaseError a)
+trySupabase call = call `catch` \e ->
+  if isJust (fromException e :: Maybe SomeAsyncException)
+    then throwIO e
+    else pure (Left (supabaseError ("supabase-miso: " <> ms (displayException (e :: SomeException)))))
 -----------------------------------------------------------------------------
 -- | Decode the data of an answer.
 decodeJSVal :: FromJSON a => JSVal -> IO (Either SupabaseError a)
