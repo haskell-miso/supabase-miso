@@ -35,13 +35,15 @@ jobs:
       # installs miso, and builds the library (miso build)
       - uses: haskell-miso/setup-miso@v1
 
-      # the API docs, of what just built (deploy publishes them, from master)
-      - name: Build the docs
-        run: miso docs
+      # the website (site/), with the API docs of what just built in docs/
+      # (miso run renders its page, miso docs the docs); deploy publishes it,
+      # from master
+      - name: Build the website
+        run: site/build.sh
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: docs
+          path: site/public
 
   # The integration tests (tests/): the tests app, built with the miso tool,
   # run against a local Supabase in a headless Chrome
@@ -71,8 +73,9 @@ jobs:
         working-directory: tests
         run: node run.mjs
 
-  # The API docs on GitHub Pages (https://haskell-miso.github.io/supabase-miso/),
-  # from master, once the library builds (GHC and MicroHs) and its tests pass
+  # The website, with the API docs, on GitHub Pages
+  # (https://haskell-miso.github.io/supabase-miso/), from master, once the
+  # library builds (GHC and MicroHs) and its tests pass
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [build, microhs, integration]

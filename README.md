@@ -2,11 +2,12 @@
 
 [![Made with Supabase](https://supabase.com/badge-made-with-supabase.svg)](https://supabase.com)
 [![CI](https://github.com/haskell-miso/supabase-miso/actions/workflows/main.yml/badge.svg)](https://github.com/haskell-miso/supabase-miso/actions/workflows/main.yml)
-[![Docs](https://img.shields.io/badge/docs-API-blue)](https://haskell-miso.github.io/supabase-miso/)
+[![Docs](https://img.shields.io/badge/docs-API-blue)](https://haskell-miso.github.io/supabase-miso/docs/)
 
 A [Haskell](https://haskell.org) [miso](https://haskell-miso.org) client library for [Supabase](https://supabase.com): auth, the database (a query builder), Realtime, Storage and Edge Functions, from a miso app's `update`, with every error a `SupabaseError`. It runs in the browser, built with the [miso tool](https://github.com/haskell-miso/cli) ([MicroHs](https://github.com/augustss/MicroHs)), or with GHC's [JavaScript](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/javascript.html) or [WebAssembly](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/wasm.html) backend.
 
-- **API docs**: <https://haskell-miso.github.io/supabase-miso/>
+- **Website**: <https://haskell-miso.github.io/supabase-miso/>
+- **API docs**: <https://haskell-miso.github.io/supabase-miso/docs/>
 - **Changes**, and upgrading from 0.1.0.0: [CHANGELOG.md](CHANGELOG.md)
 - **What it covers** of supabase-js: [API Coverage](#api-coverage). Contributions are welcome.
 
@@ -147,10 +148,17 @@ $ miso build    # MicroHs, with the miso tool
 
 ### Docs
 
-The API docs, at <https://haskell-miso.github.io/supabase-miso/>, are built from the source by the miso tool, and published by CI from `master`:
+The API docs, at <https://haskell-miso.github.io/supabase-miso/docs/>, are built from the source by the miso tool:
 
 ```bash
 $ miso docs     # docs/: open docs/index.html
+```
+
+They are part of the website (`site/`), which CI publishes from `master` to <https://haskell-miso.github.io/supabase-miso/>. Its page is a miso view, which a program for this machine renders to HTML (no JavaScript); `site/build.sh` makes the whole site, with the docs, in `site/public/` (it needs a C compiler, as `miso run` does):
+
+```bash
+$ site/build.sh
+$ cd site && miso serve    # http://localhost:8000
 ```
 
 ### Example

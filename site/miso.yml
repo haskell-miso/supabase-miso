@@ -1,0 +1,12 @@
+# The website (https://haskell-miso.github.io/supabase-miso/): a program for
+# this machine, which renders the page to public/index.html.  build.sh makes
+# the whole site, with the API docs.
+name: site
+version: 0.1.0
+main: Main
+source-dirs: [app]
+dependencies:
+  # ssr: text is HTML-escaped as the page is rendered; text: miso's strings
+  # are Text (a native program has no JavaScript strings)
+  - name: miso
+    flags: ssr text

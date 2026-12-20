@@ -1,0 +1,466 @@
+/* supabase-miso's website: haskell-miso.org's paper, ink and amber, with
+   Inter and JetBrains Mono.  Dark follows the system. */
+
+:root {
+  color-scheme: light dark;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg: #fbfaf7;
+  --bg-elev: #ffffff;
+  --bg-sunk: #f2efe8;
+  --ink: #16140f;
+  --ink-2: #4b463e;
+  --muted: #6f695f;
+  --line: #e7e2d9;
+  --line-strong: #d3cdc1;
+  --accent: #e8890c;
+  --accent-ink: #8a4a05;
+
+  --code-bg: #f6f3ec;
+  --code-fg: #23201a;
+  --code-line: #e3ddd0;
+  --tk-kw: #b3541e;
+  --tk-type: #0d6296;
+  --tk-str: #497c1c;
+  --tk-comment: #7a7262;
+  --tk-num: #96690a;
+  --tk-op: #a4553a;
+  --tk-cmd: #8a4a05;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e0d0b;
+    --bg-elev: #161412;
+    --bg-sunk: #1a1815;
+    --ink: #f3efe7;
+    --ink-2: #cfc8bc;
+    --muted: #958d81;
+    --line: #29251f;
+    --line-strong: #3b352d;
+    --accent: #ffb84a;
+    --accent-ink: #ffcf7d;
+
+    --code-bg: #0a0908;
+    --code-fg: #ece6da;
+    --code-line: #221f1a;
+    --tk-kw: #ff9b57;
+    --tk-type: #8fd3ff;
+    --tk-str: #c8e79a;
+    --tk-comment: #8b847a;
+    --tk-num: #ffd166;
+    --tk-op: #f2b8a0;
+    --tk-cmd: #ffcf7d;
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+h2 {
+  margin: 0 0 16px;
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+p code {
+  padding: 1px 6px;
+  font: 0.875em var(--mono);
+  background: var(--bg-sunk);
+  border-radius: 5px;
+}
+
+main > section {
+  width: min(1080px, 100% - 48px);
+  margin: 0 auto;
+}
+
+/* the bar along the top */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 max(24px, (100% - 1080px) / 2);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.version {
+  padding: 4px 8px;
+  font: 500 12px/1 var(--mono);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.topbar nav {
+  display: flex;
+  gap: 24px;
+  margin-left: auto;
+}
+
+.topbar nav a {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.topbar nav a:hover {
+  color: var(--ink);
+}
+
+/* what it is, and supabase-js beside supabase-miso, line for line */
+.hero {
+  padding: 96px 0 88px;
+  text-align: center;
+}
+
+.hero h1 {
+  max-width: 11ch;
+  margin: 0 auto;
+  font-size: clamp(44px, 8vw, 88px);
+  line-height: 0.98;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.lede {
+  max-width: 620px;
+  margin: 28px auto 0;
+  font-size: 19px;
+  color: var(--ink-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+.button:hover {
+  border-color: var(--ink);
+}
+
+.button.primary {
+  color: var(--bg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 880px;
+  margin: 64px auto 0;
+  text-align: left;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.pair figure {
+  margin: 0;
+  padding: 20px 24px 24px;
+}
+
+.pair figure + figure {
+  border-left: 1px solid var(--code-line);
+}
+
+.pair .ours {
+  background: var(--bg-elev);
+}
+
+.pair .code {
+  padding: 0;
+  font-size: 15px;
+  background: none;
+  border: 0;
+}
+
+figcaption {
+  margin-bottom: 14px;
+  font: 500 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+.pair .ours figcaption {
+  color: var(--accent-ink);
+}
+
+/* code */
+.code {
+  margin: 0;
+  padding: 20px 24px;
+  overflow-x: auto;
+  font: 14px/1.7 var(--mono);
+  color: var(--code-fg);
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.code code {
+  font: inherit;
+}
+
+/* what is typed, not ligatures (-> and .= as they are) */
+.code,
+p code {
+  font-variant-ligatures: none;
+}
+
+.tk-kw { color: var(--tk-kw); }
+.tk-type { color: var(--tk-type); }
+.tk-str { color: var(--tk-str); }
+.tk-comment { color: var(--tk-comment); font-style: italic; }
+.tk-num { color: var(--tk-num); }
+.tk-op { color: var(--tk-op); }
+.tk-cmd { color: var(--tk-cmd); font-weight: 500; }
+
+/* how every call works */
+.effects {
+  padding: 64px 0 16px;
+  border-top: 1px solid var(--line);
+}
+
+.effects p,
+.template > p,
+.install > p {
+  max-width: 640px;
+  margin: 0;
+  font-size: 18px;
+  color: var(--ink-2);
+}
+
+/* a row for each module */
+.modules {
+  padding: 32px 0 48px;
+}
+
+.module {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 48px;
+  align-items: start;
+  padding: 40px 0;
+  border-top: 1px solid var(--line);
+}
+
+.module:first-child {
+  border-top: 0;
+}
+
+.module h3 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.module p {
+  margin: 0 0 16px;
+  color: var(--ink-2);
+}
+
+.module-link {
+  font: 500 13px/1 var(--mono);
+  color: var(--accent-ink);
+  text-underline-offset: 4px;
+}
+
+/* the template, step by step; then the dependency and the page */
+.template,
+.install {
+  padding: 64px 0;
+  border-top: 1px solid var(--line);
+}
+
+.template ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.template li {
+  counter-increment: step;
+}
+
+.template li p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.template li p::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font: 600 12px/1 var(--mono);
+  color: var(--bg);
+  background: var(--ink);
+  border-radius: 50%;
+}
+
+.files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 32px;
+}
+
+.files figure {
+  margin: 0;
+}
+
+.files figure:last-child {
+  grid-column: 1 / -1;
+}
+
+.files figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+  font: 14px/1.4 var(--sans);
+}
+
+.file-name {
+  font: 500 13px/1 var(--mono);
+  color: var(--ink);
+}
+
+/* the bottom */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px 32px;
+  width: min(1080px, 100% - 48px);
+  margin: 0 auto;
+  padding: 32px 0 48px;
+  font-size: 14px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+
+.footer p {
+  margin: 0;
+}
+
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.footer a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.footer a:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .module {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .template ol,
+  .files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar nav {
+    gap: 16px;
+  }
+
+  .version {
+    display: none;
+  }
+
+  .hero {
+    padding: 64px 0;
+  }
+
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pair figure + figure {
+    border-left: 0;
+    border-top: 1px solid var(--code-line);
+  }
+
+  .code,
+  .pair .code {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar .changelog {
+    display: none;
+  }
+}
