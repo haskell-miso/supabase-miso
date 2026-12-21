@@ -164,7 +164,7 @@ import           Miso.Subscription.Util (createSub)
 -----------------------------------------------------------------------------
 import           Supabase.Miso.Core
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/auth-api
+-- | https://supabase.com/docs/reference/javascript/auth
 data SignUpEmail
   = SignUpEmail
   { sueEmail :: Email
@@ -1112,7 +1112,7 @@ passkeyStartAuthentication
   -- ^ Errorful
   -> Effect parent props model action
 passkeyStartAuthentication captcha =
-  callSupabase [ Get "auth", Get "passkey", method "startAuthentication" [object [ "options" .= object [ "captchaToken" .= captcha ] ]] ]
+  callSupabase [ Get "auth", Get "passkey", method "startAuthentication" [object [ "options" .= object [ "captchaToken" .= c | Just c <- [captcha] ] ]] ]
 -----------------------------------------------------------------------------
 -- | The second half: the assertion the browser made (as JSON).
 -- @supabase.auth.passkey.verifyAuthentication({ challengeId, credential })@

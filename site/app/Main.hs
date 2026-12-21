@@ -259,7 +259,7 @@ coverage =
   H.section_ [ P.class_ "coverage" ]
   [ H.h2_ [] [ "Nearly all of supabase-js" ]
   , H.p_ []
-    [ "139 of the 142 methods a page may call, from sign-ins to presence. \
+    [ "138 of the 139 methods a page may call, from sign-ins to presence. \
       \Each function has a test, which CI runs in headless Chrome against a \
       \local Supabase."
     ]
@@ -267,14 +267,15 @@ coverage =
     [ row "Auth" 49 49
     , row "Database" 54 54
     , row "Realtime" 13 13
-    , row "Storage" 21 24
+    , row "Storage" 20 21
     , row "Edge Functions" 2 2
     ]
   , H.p_ [ P.class_ "coverage-notes" ]
-    [ "Not yet: bucket lifecycles, which the Supabase CLI's local stack does \
-      \not have. Left out on purpose: ", H.code_ [] [ "supabase.auth.admin" ]
-    , ", analytics and vector buckets, and purging the CDN's cache, which \
-      \need the secret key: a page must never have it. "
+    [ "Not yet: reading a bucket's lifecycle, which the Supabase CLI's local \
+      \stack has off. Left out on purpose: ", H.code_ [] [ "supabase.auth.admin" ]
+    , ", emptying a bucket, changing its lifecycle, analytics and vector \
+      \buckets, and purging the CDN's cache, which need the secret key: a \
+      \page must never have it. "
     , H.a_ [ P.href_ (repo <> "#api-coverage") ] [ "Every method, in the README" ]
     ]
   ]

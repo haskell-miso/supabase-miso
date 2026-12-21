@@ -2,7 +2,7 @@
 # MicroHs: miso build builds the library and the example app.  A project that
 # depends on supabase-miso (from git:) builds its library: section.
 name: supabase-miso
-version: 0.2.0.0
+version: 0.3.0.0
 synopsis: A Haskell miso client library for supabase.js
 dependencies: [miso, time, containers]
 library:

@@ -15,8 +15,9 @@
 //
 // The page reads the emails Supabase sent (a magic link) from Mailpit,
 // which this server serves at /mailpit/: Mailpit's API allows no other
-// origin.  /redirect-of?url= answers where a link (an email's) redirects:
-// { status, location }, which a page's fetch cannot read.
+// origin.  /redirect-of?url= answers where a link (an email's, to the
+// project) redirects: { status, location }, which a page's fetch cannot
+// read.
 // /oauth-test/authorization registers an OAuth client with the
 // project (its OAuth 2.1 server), and starts an authorization of it, for the
 // page to approve or deny: { client_id, authorization_id }.
@@ -107,7 +108,11 @@ async function oauthAuthorization() {
 const server = createServer(async (req, res) => {
   if (req.url.startsWith("/redirect-of?")) {
     try {
-      const link = new URL(req.url, "http://localhost").searchParams.get("url");
+      const link = new URL(new URL(req.url, "http://localhost").searchParams.get("url"));
+      if (link.origin !== new URL(url).origin) {
+        res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "not the project's" }));
+        return;
+      }
       const answer = await fetch(link, { redirect: "manual" });
       const body = JSON.stringify({ status: answer.status, location: answer.headers.get("location") });
       res.writeHead(200, { "content-type": "application/json" }).end(body);
