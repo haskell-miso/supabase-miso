@@ -340,11 +340,12 @@ httpSend
   -> MisoString
   -- ^ The event
   -> payload
+  -- ^ Not 'Null': realtime-js needs a payload
   -> HttpSendOptions
   -> action
   -- ^ Successful: the server took it
   -> (SupabaseError -> action)
-  -- ^ Errorful, with the HTTP status
+  -- ^ Errorful: the server's message (realtime-js gives no status)
   -> Effect parent props model action
 httpSend topic event payload options successful errorful = withSink $ \sink ->
   callGlue "httpSend" (topic, hsPrivate options, event, toJSON payload, options)
@@ -432,7 +433,9 @@ presenceState topic successful errorful = withSink $ \sink ->
       state <- fromJSValUnchecked (answerData answer)
       sink (successful (presences state))
 -----------------------------------------------------------------------------
--- | The names of the client's channels.  @supabase.getChannels()@
+-- | The names of the client's channels (an 'httpSend' with no 'channelSub'
+-- of its channel makes one for the send: not those).
+-- @supabase.getChannels()@
 getChannels
   :: ([MisoString] -> action)
   -- ^ Successful

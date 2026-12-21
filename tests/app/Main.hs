@@ -908,18 +908,20 @@ tests rid =
                (k . failWith)
              status -> finish "doomed" (k (Left (ms (show status)))))
     )
-  , ( "storage: fileExists, fileInfo and listFilesV2", \k ->
+  , ( "storage: fileExists (and of a missing bucket), fileInfo and listFilesV2", \k ->
       io $ do
         file <- textFile "some info" "info.txt"
         pure $ Then $
           uploadFile "tests" info file (object [ "contentType" .= ("text/plain" :: MisoString) ])
             (\_ -> Then $ fileExists "tests" info
               (\yes -> Then $ fileExists "tests" (rid <> "/missing.txt")
-                (\no -> Then $ fileInfo "tests" info Null
-                  (\i -> Then $ listFilesV2 "tests" (object [ "prefix" .= (rid <> "/") ])
-                    (\l -> k (expect (yes && not no && field "size" i == Success (Number 9) && "info.txt" `isInfixOf` fromMisoString (encode l)) (encode [i, l])))
-                    (k . failWith))
-                  (k . failWith))
+                (\no -> Then $ fileExists ("missing-" <> rid) "a.txt"
+                  (\_ -> k (Left "a missing bucket: no error"))
+                  (\nobucket -> Then $ fileInfo "tests" info Null
+                    (\i -> Then $ listFilesV2 "tests" (object [ "prefix" .= (rid <> "/") ])
+                      (\l -> k (expect (yes && not no && errCode nobucket == Just "NoSuchBucket" && field "size" i == Success (Number 9) && "info.txt" `isInfixOf` fromMisoString (encode l)) (encode [i, l])))
+                      (k . failWith))
+                    (k . failWith)))
                 (k . failWith))
               (k . failWith))
             (k . failWith)

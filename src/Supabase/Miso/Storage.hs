@@ -78,7 +78,7 @@ instance ToJSVal BucketOptions where
     set "fileSizeLimit" boFileSizeLimit o
     toJSVal o
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-createbucket
+-- | https://supabase.com/docs/reference/javascript/file-buckets-createbucket
 createBucket
   :: MisoString
   -- ^ Bucket identifier
@@ -91,7 +91,7 @@ createBucket
 createBucket args bucketOptions =
   callSupabase [ Get "storage", method "createBucket" (args, bucketOptions) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-getbucket
+-- | https://supabase.com/docs/reference/javascript/file-buckets-getbucket
 getBucket
   :: MisoString
   -- ^ Bucket identifier
@@ -103,7 +103,7 @@ getBucket
 getBucket args =
   callSupabase [ Get "storage", method "getBucket" [args] ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-listbuckets
+-- | https://supabase.com/docs/reference/javascript/file-buckets-listbuckets
 listBuckets
   :: ([Value] -> action)
   -- ^ Response
@@ -113,7 +113,7 @@ listBuckets
 listBuckets =
   callSupabase [ Get "storage", method "listBuckets" () ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-updatebucket
+-- | https://supabase.com/docs/reference/javascript/file-buckets-updatebucket
 updateBucket
   :: MisoString
   -- ^ Bucket identifier
@@ -126,7 +126,7 @@ updateBucket
 updateBucket args bucketOptions =
   callSupabase [ Get "storage", method "updateBucket" (args, bucketOptions) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-deletebucket
+-- | https://supabase.com/docs/reference/javascript/file-buckets-deletebucket
 deleteBucket
   :: MisoString
   -- ^ Bucket identifier
@@ -138,7 +138,7 @@ deleteBucket
 deleteBucket args =
   callSupabase [ Get "storage", method "deleteBucket" [args] ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-emptybucket
+-- | https://supabase.com/docs/reference/javascript/file-buckets-emptybucket
 emptyBucket
   :: MisoString
   -- ^ Bucket identifier
@@ -150,7 +150,7 @@ emptyBucket
 emptyBucket args =
   callSupabase [ Get "storage", method "emptyBucket" [args] ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-uploadfile
+-- | https://supabase.com/docs/reference/javascript/file-buckets-upload
 uploadFile
   :: MisoString
   -- ^ Bucket identifier
@@ -168,7 +168,7 @@ uploadFile
 uploadFile bucket fileName file options =
   callSupabase [ Get "storage", method "from" [bucket], method "upload" (fileName, file, options) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-downloadfile
+-- | https://supabase.com/docs/reference/javascript/file-buckets-download
 downloadFile
   :: MisoString
   -- ^ Bucket identifier
@@ -185,7 +185,7 @@ downloadFile bucket fileName opts successful =
   callSupabaseWith [ Get "storage", method "from" [bucket], method "download" (fileName, opts) ]
     (\answer -> Right . successful <$> fromJSValUnchecked (answerData answer))
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-list
+-- | https://supabase.com/docs/reference/javascript/file-buckets-list
 data SortBy = SortBy
   { _column :: Maybe MisoString
   , _order :: Maybe MisoString
@@ -261,7 +261,7 @@ listAllFiles
 listAllFiles bucket fileName options =
   callSupabase [ Get "storage", method "from" [bucket], method "list" (fileName, options) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-list
+-- | https://supabase.com/docs/reference/javascript/file-buckets-list
 replaceFile
   :: MisoString
   -- ^ Bucket identifier
@@ -279,7 +279,7 @@ replaceFile
 replaceFile bucket fileName file options =
   callSupabase [ Get "storage", method "from" [bucket], method "update" (fileName, file, options) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-move
+-- | https://supabase.com/docs/reference/javascript/file-buckets-move
 moveFile
   :: MisoString
   -- ^ Bucket identifier
@@ -297,7 +297,7 @@ moveFile
 moveFile bucket target destination opts =
   callSupabase [ Get "storage", method "from" [bucket], method "move" (target, destination, opts) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-copy
+-- | https://supabase.com/docs/reference/javascript/file-buckets-copy
 copyFile
   :: MisoString
   -- ^ Bucket identifier
@@ -315,7 +315,7 @@ copyFile
 copyFile bucket target destination opts =
   callSupabase [ Get "storage", method "from" [bucket], method "copy" (target, destination, opts) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-remove
+-- | https://supabase.com/docs/reference/javascript/file-buckets-remove
 deleteFiles
   :: MisoString
   -- ^ Bucket identifier
@@ -329,7 +329,7 @@ deleteFiles
 deleteFiles bucket files =
   callSupabase [ Get "storage", method "from" [bucket], method "remove" [files] ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-createsignedurl
+-- | https://supabase.com/docs/reference/javascript/file-buckets-createsignedurl
 createSignedUrl
   :: MisoString
   -- ^ Bucket identifier
@@ -345,7 +345,7 @@ createSignedUrl
 createSignedUrl bucket file expiry =
   callSupabase [ Get "storage", method "from" [bucket], method "createSignedUrl" (file, expiry) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-createsignedurls
+-- | https://supabase.com/docs/reference/javascript/file-buckets-createsignedurls
 createSignedUrls
   :: MisoString
   -- ^ Bucket identifier
@@ -361,7 +361,7 @@ createSignedUrls
 createSignedUrls bucket files expiry =
   callSupabase [ Get "storage", method "from" [bucket], method "createSignedUrls" (files, expiry) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl
+-- | https://supabase.com/docs/reference/javascript/file-buckets-createsigneduploadurl
 createSignedUploadUrl
   :: MisoString
   -- ^ Bucket identifier
@@ -377,7 +377,7 @@ createSignedUploadUrl
 createSignedUploadUrl bucket file opts =
   callSupabase [ Get "storage", method "from" [bucket], method "createSignedUploadUrl" (file, opts) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-uploadtosignedurl
+-- | https://supabase.com/docs/reference/javascript/file-buckets-uploadtosignedurl
 uploadToSignedUrl
   :: MisoString
   -- ^ Bucket identifier
@@ -397,7 +397,7 @@ uploadToSignedUrl
 uploadToSignedUrl bucket fileName token file opts =
   callSupabase [ Get "storage", method "from" [bucket], method "uploadToSignedUrl" (fileName, token, file, opts) ]
 -----------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/storage-from-getpublicurl
+-- | https://supabase.com/docs/reference/javascript/file-buckets-getpublicurl
 getPublicUrl
   :: MisoString
   -- ^ Bucket identifier
@@ -429,9 +429,12 @@ fileExists
 fileExists bucket path successful errorful = withSink $ \sink ->
   runSteps [ Get "storage", method "from" [bucket], method "exists" [path] ] >>= \case
     Right _ -> sink (successful True)
-    -- supabase-js answers false, with the error, for a missing file
+    -- supabase-js answers false, with the error, for a missing file: the
+    -- code NoSuchKey, or a 404 with no code (the glue makes the status
+    -- the code then); it throws for another (NoSuchBucket, ...)
     Left err
-      | errCode err == Just "NoSuchKey" || errStatus err == Just 404 -> sink (successful False)
+      | errCode err == Just "NoSuchKey" -> sink (successful False)
+      | errStatus err == Just 404 && errCode err `elem` [Nothing, Just "404"] -> sink (successful False)
       | otherwise -> sink (errorful err)
 -----------------------------------------------------------------------------
 -- | A file's details: its size, content type, metadata, ...
