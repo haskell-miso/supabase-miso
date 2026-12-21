@@ -495,6 +495,7 @@ p code {
 }
 
 .effects p,
+.coverage > p,
 .template > p,
 .install > p {
   max-width: 640px;
@@ -534,6 +535,62 @@ p code {
 
 .module-link {
   font: 500 13px/1 var(--mono);
+  color: var(--accent-ink);
+  text-underline-offset: 4px;
+}
+
+/* how much of supabase-js each module wraps */
+.coverage {
+  padding: 64px 0;
+  border-top: 1px solid var(--line);
+}
+
+.coverage ul {
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+  margin: 32px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverage li {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) 5.5rem;
+  align-items: center;
+  gap: 16px;
+}
+
+.coverage-name {
+  font-weight: 600;
+}
+
+.coverage-bar {
+  height: 8px;
+  overflow: hidden;
+  background: var(--bg-sunk);
+  border-radius: 999px;
+}
+
+.coverage-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+}
+
+.coverage-count {
+  font: 500 13px/1 var(--mono);
+  color: var(--muted);
+  text-align: right;
+}
+
+.coverage .coverage-notes {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.coverage-notes a {
   color: var(--accent-ink);
   text-underline-offset: 4px;
 }

@@ -1,6 +1,7 @@
 -----------------------------------------------------------------------------
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards   #-}
+{-# LANGUAGE LambdaCase        #-}
 -----------------------------------------------------------------------------
 -- | Storage: buckets, and the files in them: upload, download, list, copy,
 -- move and remove them, and make URLs for them, public or signed.
@@ -37,6 +38,9 @@ module Supabase.Miso.Storage
   , createSignedUploadUrl
   , uploadToSignedUrl
   , getPublicUrl
+  , fileExists
+  , fileInfo
+  , listFilesV2
     -- * Types
   , BucketOptions(..)
   , SortBy
@@ -408,4 +412,59 @@ getPublicUrl
   -> Effect parent props model action
 getPublicUrl bucket fileName opts =
   callSupabase [ Get "storage", method "from" [bucket], method "getPublicUrl" (fileName, opts) ]
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
+-- | Whether there is a file at the path.
+-- https://supabase.com/docs/reference/javascript/file-buckets-exists
+fileExists
+  :: MisoString
+  -- ^ Bucket identifier
+  -> MisoString
+  -- ^ The file name
+  -> (Bool -> action)
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful: another error than a missing file (a missing bucket, ...)
+  -> Effect parent props model action
+fileExists bucket path successful errorful = withSink $ \sink ->
+  runSteps [ Get "storage", method "from" [bucket], method "exists" [path] ] >>= \case
+    Right _ -> sink (successful True)
+    -- supabase-js answers false, with the error, for a missing file
+    Left err
+      | errCode err == Just "NoSuchKey" || errStatus err == Just 404 -> sink (successful False)
+      | otherwise -> sink (errorful err)
+-----------------------------------------------------------------------------
+-- | A file's details: its size, content type, metadata, ...
+-- https://supabase.com/docs/reference/javascript/file-buckets-info
+fileInfo
+  :: MisoString
+  -- ^ Bucket identifier
+  -> MisoString
+  -- ^ The file name
+  -> Value
+  -- ^ Options (@versionId@)
+  -> (Value -> action)
+  -- ^ Response
+  -> (SupabaseError -> action)
+  -- ^ Error case
+  -> Effect parent props model action
+fileInfo bucket path opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "info" (path, opts) ]
+-----------------------------------------------------------------------------
+-- | The files and folders under a prefix, a page at a time (@cursor@,
+-- @limit@, @prefix@, @with_delimiter@, @sortBy@): the answer has
+-- @objects@, @folders@, @hasNext@ and @nextCursor@.
+-- https://supabase.com/docs/reference/javascript/file-buckets-listv2
+listFilesV2
+  :: MisoString
+  -- ^ Bucket identifier
+  -> Value
+  -- ^ Options
+  -> (Value -> action)
+  -- ^ Response
+  -> (SupabaseError -> action)
+  -- ^ Error case
+  -> Effect parent props model action
+listFilesV2 bucket opts =
+  callSupabase [ Get "storage", method "from" [bucket], method "listV2" [opts] ]
 -----------------------------------------------------------------------------

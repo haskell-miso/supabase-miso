@@ -84,7 +84,7 @@ MicroHs, through the miso tool, and GHC's JavaScript and WebAssembly backends. C
 <td width="33%" valign="top">
 <img src=".github/readme/icons/terminal.svg" width="30" height="30" alt=""><br>
 <b>Tested against Supabase</b><br>
-CI starts a local Supabase and runs 54 tests in headless Chrome: sign-ins by password, phone, one-time password and magic link; queries under row level security; Storage; Realtime; and Edge Functions.
+CI starts a local Supabase and runs 126 tests in headless Chrome, at least one for every function: each kind of sign-in, MFA and passkeys; queries under row level security; Storage; Realtime; and Edge Functions.
 </td>
 </tr>
 </table>
@@ -130,11 +130,11 @@ DB.runQuery
 
 | Module | supabase-js | What it does | Covered |
 |---|---|---|---|
-| [`Supabase.Miso.Auth`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Auth) | `supabase.auth` | Sign-ups, sign-ins (password, magic link, one-time password, OAuth, anonymous), sessions and users; auth events as a `Sub` | [13 of 30](#api-coverage) |
-| [`Supabase.Miso.Database`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Database) | `supabase.from`, `supabase.rpc` | Queries, filters and modifiers, joined with `&`; rows decode with `FromJSON` | [31 of 53](#api-coverage) |
-| [`Supabase.Miso.Realtime`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Realtime) | `supabase.channel` | A channel as a `Sub`: Postgres changes, broadcast and presence | [8 of 13](#api-coverage) |
-| [`Supabase.Miso.Storage`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Storage) | `supabase.storage` | Buckets, uploads, downloads, and signed and public URLs | [18 of 26](#api-coverage) |
-| [`Supabase.Miso.Edge`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Edge) | `supabase.functions` | Calls to Edge Functions | [1 of 2](#api-coverage) |
+| [`Supabase.Miso.Auth`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Auth) | `supabase.auth` | Sign-ups and sign-ins (password, magic link, one-time password, OAuth, ID token, SSO, Web3, passkey, anonymous), sessions, users and their identities, MFA, and the OAuth server's consent; auth events as a `Sub` | [49 of 49](#api-coverage) |
+| [`Supabase.Miso.Database`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Database) | `supabase.from`, `supabase.rpc` | Queries, filters and modifiers, joined with `&`; rows decode with `FromJSON` | [54 of 54](#api-coverage) |
+| [`Supabase.Miso.Realtime`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Realtime) | `supabase.channel` | A channel as a `Sub`: Postgres changes, broadcast and presence; broadcasts over HTTP | [13 of 13](#api-coverage) |
+| [`Supabase.Miso.Storage`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Storage) | `supabase.storage` | Buckets, uploads, downloads, file info, and signed and public URLs | [21 of 24](#api-coverage) |
+| [`Supabase.Miso.Edge`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Edge) | `supabase.functions` | Calls to Edge Functions | [2 of 2](#api-coverage) |
 | [`Supabase.Miso.Core`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Core) | | `SupabaseError`, and `callSupabase` for whatever the others don't wrap yet | |
 
 ## Quick start
@@ -335,7 +335,7 @@ method names the functions that wrap it. Pull requests for the rest are welcome;
 until then, `callSupabase` reaches any of them.
 
 <details>
-<summary><b>Auth</b> &nbsp;<code>supabase.auth</code> &nbsp;13 of 30</summary>
+<summary><b>Auth</b> &nbsp;<code>supabase.auth</code> &nbsp;49 of 49</summary>
 
 - [x] [`signUp`](https://supabase.com/docs/reference/javascript/auth-signup): `signUpEmail`, `signUpPhone`
 - [x] [`signInWithPassword`](https://supabase.com/docs/reference/javascript/auth-signinwithpassword): `signInWithPassword`, `signInWithPhonePassword`
@@ -350,39 +350,58 @@ until then, `callSupabase` reaches any of them.
 - [x] [`updateUser`](https://supabase.com/docs/reference/javascript/auth-updateuser): `updateUser`
 - [x] [`resetPasswordForEmail`](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail): `resetPasswordForEmail`
 - [x] [`onAuthStateChange`](https://supabase.com/docs/reference/javascript/auth-onauthstatechange): `authStateSub` (a `Sub`), `onAuthStateChange`
-- [ ] [`signInWithIdToken`](https://supabase.com/docs/reference/javascript/auth-signinwithidtoken)
-- [ ] [`signInWithSSO`](https://supabase.com/docs/reference/javascript/auth-signinwithsso)
-- [ ] [`signInWithWeb3`](https://supabase.com/docs/reference/javascript/auth-signinwithweb3)
-- [ ] [`signInWithPasskey`](https://supabase.com/docs/reference/javascript/auth-signinwithpasskey)
-- [ ] [`registerPasskey`](https://supabase.com/docs/reference/javascript/auth-registerpasskey)
-- [ ] [`getClaims`](https://supabase.com/docs/reference/javascript/auth-getclaims)
-- [ ] [`refreshSession`](https://supabase.com/docs/reference/javascript/auth-refreshsession)
-- [ ] [`setSession`](https://supabase.com/docs/reference/javascript/auth-setsession)
-- [ ] [`exchangeCodeForSession`](https://supabase.com/docs/reference/javascript/auth-exchangecodeforsession)
-- [ ] [`getUserIdentities`](https://supabase.com/docs/reference/javascript/auth-getuseridentities)
-- [ ] [`linkIdentity`](https://supabase.com/docs/reference/javascript/auth-linkidentity)
-- [ ] [`unlinkIdentity`](https://supabase.com/docs/reference/javascript/auth-unlinkidentity)
-- [ ] [`reauthenticate`](https://supabase.com/docs/reference/javascript/auth-reauthenticate)
-- [ ] [`initialize`](https://supabase.com/docs/reference/javascript/auth-initialize)
-- [ ] [`startAutoRefresh`](https://supabase.com/docs/reference/javascript/auth-startautorefresh)
-- [ ] [`stopAutoRefresh`](https://supabase.com/docs/reference/javascript/auth-stopautorefresh)
-- [ ] [`dispose`](https://supabase.com/docs/reference/javascript/auth-dispose)
+- [x] [`signInWithIdToken`](https://supabase.com/docs/reference/javascript/auth-signinwithidtoken): `signInWithIdToken`
+- [x] [`signInWithSSO`](https://supabase.com/docs/reference/javascript/auth-signinwithsso): `signInWithSSO`
+- [x] [`signInWithWeb3`](https://supabase.com/docs/reference/javascript/auth-signinwithweb3): `signInWithWeb3` (Solana or Ethereum)
+- [x] [`signInWithPasskey`](https://supabase.com/docs/reference/javascript/auth-signinwithpasskey): `signInWithPasskey`
+- [x] [`registerPasskey`](https://supabase.com/docs/reference/javascript/auth-registerpasskey): `registerPasskey`
+- [x] [`getClaims`](https://supabase.com/docs/reference/javascript/auth-getclaims): `getClaims`
+- [x] [`refreshSession`](https://supabase.com/docs/reference/javascript/auth-refreshsession): `refreshSession`
+- [x] [`setSession`](https://supabase.com/docs/reference/javascript/auth-setsession): `setSession`
+- [x] [`exchangeCodeForSession`](https://supabase.com/docs/reference/javascript/auth-exchangecodeforsession): `exchangeCodeForSession`
+- [x] [`getUserIdentities`](https://supabase.com/docs/reference/javascript/auth-getuseridentities): `getUserIdentities`
+- [x] [`linkIdentity`](https://supabase.com/docs/reference/javascript/auth-linkidentity): `linkIdentity`, `linkIdentityWithIdToken`
+- [x] [`unlinkIdentity`](https://supabase.com/docs/reference/javascript/auth-unlinkidentity): `unlinkIdentity`
+- [x] [`reauthenticate`](https://supabase.com/docs/reference/javascript/auth-reauthenticate): `reauthenticate`
+- [x] [`initialize`](https://supabase.com/docs/reference/javascript/auth-initialize): `initialize`
+- [x] [`startAutoRefresh`](https://supabase.com/docs/reference/javascript/auth-startautorefresh): `startAutoRefresh`
+- [x] [`stopAutoRefresh`](https://supabase.com/docs/reference/javascript/auth-stopautorefresh): `stopAutoRefresh`
+- [x] [`dispose`](https://supabase.com/docs/reference/javascript/auth-dispose): `dispose`
 
-</details>
+**MFA**
 
-<details>
-<summary><b>MFA, passkeys and the OAuth server</b> &nbsp;none yet</summary>
+- [x] [`enroll`](https://supabase.com/docs/reference/javascript/auth-mfa-enroll): `mfaEnroll`
+- [x] [`challenge`](https://supabase.com/docs/reference/javascript/auth-mfa-challenge): `mfaChallenge`
+- [x] [`verify`](https://supabase.com/docs/reference/javascript/auth-mfa-verify): `mfaVerify`
+- [x] [`challengeAndVerify`](https://supabase.com/docs/reference/javascript/auth-mfa-challengeandverify): `mfaChallengeAndVerify`
+- [x] [`unenroll`](https://supabase.com/docs/reference/javascript/auth-mfa-unenroll): `mfaUnenroll`
+- [x] [`getAuthenticatorAssuranceLevel`](https://supabase.com/docs/reference/javascript/auth-mfa-getauthenticatorassurancelevel): `mfaGetAuthenticatorAssuranceLevel`
+- [x] [`listFactors`](https://supabase.com/docs/reference/javascript/auth-mfa-listfactors): `mfaListFactors`
 
-- [ ] MFA (`supabase.auth.mfa`): [`enroll`](https://supabase.com/docs/reference/javascript/auth-mfa-enroll), [`challenge`](https://supabase.com/docs/reference/javascript/auth-mfa-challenge), [`verify`](https://supabase.com/docs/reference/javascript/auth-mfa-verify), [`challengeAndVerify`](https://supabase.com/docs/reference/javascript/auth-mfa-challengeandverify), [`unenroll`](https://supabase.com/docs/reference/javascript/auth-mfa-unenroll), [`getAuthenticatorAssuranceLevel`](https://supabase.com/docs/reference/javascript/auth-mfa-getauthenticatorassurancelevel), [`listFactors`](https://supabase.com/docs/reference/javascript/auth-mfa-listfactors)
-- [ ] Passkeys (`supabase.auth.passkey`): [`list`](https://supabase.com/docs/reference/javascript/auth-passkey-list), [`update`](https://supabase.com/docs/reference/javascript/auth-passkey-update), [`delete`](https://supabase.com/docs/reference/javascript/auth-passkey-delete), [`startRegistration`](https://supabase.com/docs/reference/javascript/auth-passkey-startregistration), [`verifyRegistration`](https://supabase.com/docs/reference/javascript/auth-passkey-verifyregistration), [`startAuthentication`](https://supabase.com/docs/reference/javascript/auth-passkey-startauthentication), [`verifyAuthentication`](https://supabase.com/docs/reference/javascript/auth-passkey-verifyauthentication)
-- [ ] OAuth server (`supabase.auth.oauth`): [`getAuthorizationDetails`](https://supabase.com/docs/reference/javascript/oauth-server-getauthorizationdetails), [`approveAuthorization`](https://supabase.com/docs/reference/javascript/oauth-server-approveauthorization), [`denyAuthorization`](https://supabase.com/docs/reference/javascript/oauth-server-denyauthorization), [`listGrants`](https://supabase.com/docs/reference/javascript/oauth-server-listgrants), [`revokeGrant`](https://supabase.com/docs/reference/javascript/oauth-server-revokegrant)
+**Passkeys**
+
+- [x] [`list`](https://supabase.com/docs/reference/javascript/auth-passkey-list): `passkeyList`
+- [x] [`update`](https://supabase.com/docs/reference/javascript/auth-passkey-update): `passkeyUpdate`
+- [x] [`delete`](https://supabase.com/docs/reference/javascript/auth-passkey-delete): `passkeyDelete`
+- [x] [`startRegistration`](https://supabase.com/docs/reference/javascript/auth-passkey-startregistration): `passkeyStartRegistration`
+- [x] [`verifyRegistration`](https://supabase.com/docs/reference/javascript/auth-passkey-verifyregistration): `passkeyVerifyRegistration`
+- [x] [`startAuthentication`](https://supabase.com/docs/reference/javascript/auth-passkey-startauthentication): `passkeyStartAuthentication`
+- [x] [`verifyAuthentication`](https://supabase.com/docs/reference/javascript/auth-passkey-verifyauthentication): `passkeyVerifyAuthentication`
+
+**OAuth server**
+
+- [x] [`getAuthorizationDetails`](https://supabase.com/docs/reference/javascript/oauth-server-getauthorizationdetails): `oauthGetAuthorizationDetails`
+- [x] [`approveAuthorization`](https://supabase.com/docs/reference/javascript/oauth-server-approveauthorization): `oauthApproveAuthorization`
+- [x] [`denyAuthorization`](https://supabase.com/docs/reference/javascript/oauth-server-denyauthorization): `oauthDenyAuthorization`
+- [x] [`listGrants`](https://supabase.com/docs/reference/javascript/oauth-server-listgrants): `oauthListGrants`
+- [x] [`revokeGrant`](https://supabase.com/docs/reference/javascript/oauth-server-revokegrant): `oauthRevokeGrant`
 
 `supabase.auth.admin` is left out on purpose: it needs the secret key, which a page must never have.
 
 </details>
 
 <details>
-<summary><b>Database</b> &nbsp;<code>supabase.from</code> &nbsp;31 of 53</summary>
+<summary><b>Database</b> &nbsp;<code>supabase.from</code> &nbsp;54 of 54</summary>
 
 **Queries**
 
@@ -392,7 +411,8 @@ until then, `callSupabase` reaches any of them.
 - [x] [`upsert`](https://supabase.com/docs/reference/javascript/upsert): `upsert`, `upsertWith`
 - [x] [`delete`](https://supabase.com/docs/reference/javascript/delete): `delete`, `deleteWith`
 - [x] [`rpc`](https://supabase.com/docs/reference/javascript/rpc): `rpc`, `rpcWith`
-- [ ] [`schema`](https://supabase.com/docs/reference/javascript/schema)
+- [x] [`schema`](https://supabase.com/docs/reference/javascript/schema): `schema`
+- [x] [`getOpenApiSpec`](https://supabase.com/docs/reference/javascript/getopenapispec): `getOpenApiSpec`
 
 **Filters**
 
@@ -415,43 +435,43 @@ until then, `callSupabase` reaches any of them.
 - [x] [`not`](https://supabase.com/docs/reference/javascript/using-filters-not): `not_`
 - [x] [`or`](https://supabase.com/docs/reference/javascript/using-filters-or): `or_`
 - [x] [`filter`](https://supabase.com/docs/reference/javascript/using-filters-filter): `filter_` (any PostgREST operator, so it reaches the filters below too)
-- [ ] [`likeAllOf`](https://supabase.com/docs/reference/javascript/using-filters-likeallof)
-- [ ] [`likeAnyOf`](https://supabase.com/docs/reference/javascript/using-filters-likeanyof)
-- [ ] [`ilikeAllOf`](https://supabase.com/docs/reference/javascript/using-filters-ilikeallof)
-- [ ] [`ilikeAnyOf`](https://supabase.com/docs/reference/javascript/using-filters-ilikeanyof)
-- [ ] `isDistinct`
-- [ ] `regexMatch`
-- [ ] `regexIMatch`
-- [ ] [`rangeGt`](https://supabase.com/docs/reference/javascript/using-filters-rangegt)
-- [ ] [`rangeGte`](https://supabase.com/docs/reference/javascript/using-filters-rangegte)
-- [ ] [`rangeLt`](https://supabase.com/docs/reference/javascript/using-filters-rangelt)
-- [ ] [`rangeLte`](https://supabase.com/docs/reference/javascript/using-filters-rangelte)
-- [ ] [`rangeAdjacent`](https://supabase.com/docs/reference/javascript/using-filters-rangeadjacent)
+- [x] [`likeAllOf`](https://supabase.com/docs/reference/javascript/using-filters-likeallof): `likeAllOf`
+- [x] [`likeAnyOf`](https://supabase.com/docs/reference/javascript/using-filters-likeanyof): `likeAnyOf`
+- [x] [`ilikeAllOf`](https://supabase.com/docs/reference/javascript/using-filters-ilikeallof): `ilikeAllOf`
+- [x] [`ilikeAnyOf`](https://supabase.com/docs/reference/javascript/using-filters-ilikeanyof): `ilikeAnyOf`
+- [x] `isDistinct`: `isDistinct`
+- [x] `regexMatch`: `regexMatch`
+- [x] `regexIMatch`: `regexIMatch`
+- [x] [`rangeGt`](https://supabase.com/docs/reference/javascript/using-filters-rangegt): `rangeGt`
+- [x] [`rangeGte`](https://supabase.com/docs/reference/javascript/using-filters-rangegte): `rangeGte`
+- [x] [`rangeLt`](https://supabase.com/docs/reference/javascript/using-filters-rangelt): `rangeLt`
+- [x] [`rangeLte`](https://supabase.com/docs/reference/javascript/using-filters-rangelte): `rangeLte`
+- [x] [`rangeAdjacent`](https://supabase.com/docs/reference/javascript/using-filters-rangeadjacent): `rangeAdjacent`
 
 **Modifiers**
 
 - [x] [`select`](https://supabase.com/docs/reference/javascript/using-modifiers-select): `select`, after a write (the rows written)
-- [x] [`order`](https://supabase.com/docs/reference/javascript/using-modifiers-order): `order`
-- [x] [`limit`](https://supabase.com/docs/reference/javascript/using-modifiers-limit): `limit`
-- [x] [`range`](https://supabase.com/docs/reference/javascript/using-modifiers-range): `range`
+- [x] [`order`](https://supabase.com/docs/reference/javascript/using-modifiers-order): `order`, `orderWith` (where the nulls go, or a referenced table)
+- [x] [`limit`](https://supabase.com/docs/reference/javascript/using-modifiers-limit): `limit`, `limitIn` (a referenced table)
+- [x] [`range`](https://supabase.com/docs/reference/javascript/using-modifiers-range): `range`, `rangeIn` (a referenced table)
 - [x] [`single`](https://supabase.com/docs/reference/javascript/using-modifiers-single): `single`
 - [x] [`maybeSingle`](https://supabase.com/docs/reference/javascript/using-modifiers-maybesingle): `maybeSingle`
-- [ ] [`abortSignal`](https://supabase.com/docs/reference/javascript/using-modifiers-abortsignal)
-- [ ] [`csv`](https://supabase.com/docs/reference/javascript/using-modifiers-csv)
-- [ ] [`geojson`](https://supabase.com/docs/reference/javascript/using-modifiers-geojson)
-- [ ] [`explain`](https://supabase.com/docs/reference/javascript/using-modifiers-explain)
-- [ ] [`rollback`](https://supabase.com/docs/reference/javascript/using-modifiers-rollback)
-- [ ] [`maxAffected`](https://supabase.com/docs/reference/javascript/using-modifiers-maxaffected)
-- [ ] [`stripNulls`](https://supabase.com/docs/reference/javascript/using-modifiers-stripnulls)
-- [ ] [`retry`](https://supabase.com/docs/reference/javascript/using-modifiers-retry)
-- [ ] [`setHeader`](https://supabase.com/docs/reference/javascript/using-modifiers-setheader)
+- [x] [`abortSignal`](https://supabase.com/docs/reference/javascript/using-modifiers-abortsignal): `abortSignal`, with `timeoutSignal` or an `AbortController`
+- [x] [`csv`](https://supabase.com/docs/reference/javascript/using-modifiers-csv): `csv`
+- [x] [`geojson`](https://supabase.com/docs/reference/javascript/using-modifiers-geojson): `geojson`
+- [x] [`explain`](https://supabase.com/docs/reference/javascript/using-modifiers-explain): `explain`
+- [x] [`rollback`](https://supabase.com/docs/reference/javascript/using-modifiers-rollback): `rollback`
+- [x] [`maxAffected`](https://supabase.com/docs/reference/javascript/using-modifiers-maxaffected): `maxAffected`
+- [x] [`stripNulls`](https://supabase.com/docs/reference/javascript/using-modifiers-stripnulls): `stripNulls`
+- [x] [`retry`](https://supabase.com/docs/reference/javascript/using-modifiers-retry): `retry`
+- [x] [`setHeader`](https://supabase.com/docs/reference/javascript/using-modifiers-setheader): `setHeader`
 
 `returns` and `overrideTypes` set TypeScript types, and `throwOnError` makes errors throw: here, rows decode with `FromJSON`, and errors are always values.
 
 </details>
 
 <details>
-<summary><b>Realtime</b> &nbsp;<code>supabase.channel</code> &nbsp;8 of 13</summary>
+<summary><b>Realtime</b> &nbsp;<code>supabase.channel</code> &nbsp;13 of 13</summary>
 
 - [x] [`channel`](https://supabase.com/docs/reference/javascript/channel): `channelSub` (a `Sub`), with `ChannelOptions` for broadcast, presence and private channels
 - [x] [`on`](https://supabase.com/docs/reference/javascript/on): the listeners `OnPostgresChanges`, `OnBroadcast`, `OnPresenceSync`, `OnPresenceJoin`, `OnPresenceLeave`, `OnSystem`
@@ -461,18 +481,18 @@ until then, `callSupabase` reaches any of them.
 - [x] [`untrack`](https://supabase.com/docs/reference/javascript/untrack): `untrack`
 - [x] [`unsubscribe`](https://supabase.com/docs/reference/javascript/unsubscribe): when the `Sub` stops
 - [x] [`removeChannel`](https://supabase.com/docs/reference/javascript/removechannel): when the `Sub` stops
-- [ ] [`httpSend`](https://supabase.com/docs/reference/javascript/httpsend)
-- [ ] [`presenceState`](https://supabase.com/docs/reference/javascript/presencestate)
-- [ ] [`getChannels`](https://supabase.com/docs/reference/javascript/getchannels)
-- [ ] [`removeAllChannels`](https://supabase.com/docs/reference/javascript/removeallchannels)
-- [ ] [`setAuth`](https://supabase.com/docs/reference/javascript/setauth)
+- [x] [`httpSend`](https://supabase.com/docs/reference/javascript/httpsend): `httpSend`, to a channel or with none
+- [x] [`presenceState`](https://supabase.com/docs/reference/javascript/presencestate): `presenceState`
+- [x] [`getChannels`](https://supabase.com/docs/reference/javascript/getchannels): `getChannels` (the topics)
+- [x] [`removeAllChannels`](https://supabase.com/docs/reference/javascript/removeallchannels): `removeAllChannels`
+- [x] [`setAuth`](https://supabase.com/docs/reference/javascript/setauth): `setAuth`
 
 The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are left to supabase-js.
 
 </details>
 
 <details>
-<summary><b>Storage</b> &nbsp;<code>supabase.storage</code> &nbsp;18 of 26</summary>
+<summary><b>Storage</b> &nbsp;<code>supabase.storage</code> &nbsp;21 of 24</summary>
 
 **Buckets**
 
@@ -485,7 +505,6 @@ The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are 
 - [ ] [`getBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-getbucketlifecycle)
 - [ ] [`updateBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-updatebucketlifecycle)
 - [ ] [`deleteBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-deletebucketlifecycle)
-- [ ] [`purgeBucketCache`](https://supabase.com/docs/reference/javascript/file-buckets-purgebucketcache)
 
 **Files**
 
@@ -501,27 +520,21 @@ The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are 
 - [x] [`createSignedUploadUrl`](https://supabase.com/docs/reference/javascript/file-buckets-createsigneduploadurl): `createSignedUploadUrl`
 - [x] [`uploadToSignedUrl`](https://supabase.com/docs/reference/javascript/file-buckets-uploadtosignedurl): `uploadToSignedUrl`
 - [x] [`getPublicUrl`](https://supabase.com/docs/reference/javascript/file-buckets-getpublicurl): `getPublicUrl`
-- [ ] [`exists`](https://supabase.com/docs/reference/javascript/file-buckets-exists)
-- [ ] [`info`](https://supabase.com/docs/reference/javascript/file-buckets-info)
-- [ ] [`listV2`](https://supabase.com/docs/reference/javascript/file-buckets-listv2)
-- [ ] [`purgeCache`](https://supabase.com/docs/reference/javascript/file-buckets-purgecache)
+- [x] [`exists`](https://supabase.com/docs/reference/javascript/file-buckets-exists): `fileExists`
+- [x] [`info`](https://supabase.com/docs/reference/javascript/file-buckets-info): `fileInfo`
+- [x] [`listV2`](https://supabase.com/docs/reference/javascript/file-buckets-listv2): `listFilesV2`
+
+Bucket lifecycles are not in the Supabase CLI's local stack yet, where the tests run.
+
+Analytics buckets (`supabase.storage.analytics`), vector buckets (`supabase.storage.vectors`) and the CDN's cache (`purgeCache`, `purgeBucketCache`) are left out on purpose: each needs the secret key, which a page must never have.
 
 </details>
 
 <details>
-<summary><b>Analytics and vector buckets</b> &nbsp;none yet</summary>
-
-- [ ] Analytics buckets (`supabase.storage.analytics`): [`from`](https://supabase.com/docs/reference/javascript/analytics-buckets-from), [`createBucket`](https://supabase.com/docs/reference/javascript/analytics-buckets-createbucket), [`listBuckets`](https://supabase.com/docs/reference/javascript/analytics-buckets-listbuckets), [`deleteBucket`](https://supabase.com/docs/reference/javascript/analytics-buckets-deletebucket)
-- [ ] Vector buckets (`supabase.storage.vectors`): [`createBucket`](https://supabase.com/docs/reference/javascript/vector-buckets-createbucket), [`getBucket`](https://supabase.com/docs/reference/javascript/vector-buckets-getbucket), [`listBuckets`](https://supabase.com/docs/reference/javascript/vector-buckets-listbuckets), [`deleteBucket`](https://supabase.com/docs/reference/javascript/vector-buckets-deletebucket), [`from`](https://supabase.com/docs/reference/javascript/vector-buckets-from), [`index`](https://supabase.com/docs/reference/javascript/vector-buckets-index), [`createIndex`](https://supabase.com/docs/reference/javascript/vector-buckets-createindex), [`getIndex`](https://supabase.com/docs/reference/javascript/vector-buckets-getindex), [`listIndexes`](https://supabase.com/docs/reference/javascript/vector-buckets-listindexes), [`deleteIndex`](https://supabase.com/docs/reference/javascript/vector-buckets-deleteindex), [`putVectors`](https://supabase.com/docs/reference/javascript/vector-buckets-putvectors), [`getVectors`](https://supabase.com/docs/reference/javascript/vector-buckets-getvectors), [`listVectors`](https://supabase.com/docs/reference/javascript/vector-buckets-listvectors), [`queryVectors`](https://supabase.com/docs/reference/javascript/vector-buckets-queryvectors), [`deleteVectors`](https://supabase.com/docs/reference/javascript/vector-buckets-deletevectors)
-
-
-</details>
-
-<details>
-<summary><b>Edge Functions</b> &nbsp;<code>supabase.functions</code> &nbsp;1 of 2</summary>
+<summary><b>Edge Functions</b> &nbsp;<code>supabase.functions</code> &nbsp;2 of 2</summary>
 
 - [x] [`invoke`](https://supabase.com/docs/reference/javascript/functions-invoke): `invoke`, `invokeWith`
-- [ ] [`setAuth`](https://supabase.com/docs/reference/javascript/functions-setauth)
+- [x] [`setAuth`](https://supabase.com/docs/reference/javascript/functions-setauth): `setAuth`, of an invoke's options
 
 </details>
 

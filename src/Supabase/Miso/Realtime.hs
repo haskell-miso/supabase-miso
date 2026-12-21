@@ -35,8 +35,16 @@ module Supabase.Miso.Realtime
   , Change (..)
     -- * Sending
   , sendBroadcast
+  , httpSend
+  , HttpSendOptions (..)
+  , defaultHttpSendOptions
   , track
   , untrack
+    -- * Channels and the socket
+  , presenceState
+  , getChannels
+  , removeAllChannels
+  , setAuth
   ) where
 -----------------------------------------------------------------------------
 import           Data.Foldable (forM_)
@@ -289,14 +297,17 @@ listen sink onStatus channel = \case
       o <- create
       setProp "event" event o
       toJSVal o
-    presences :: Value -> Map MisoString [Value]
-    presences = \case
-      Object o -> M.map list o
-      _ -> M.empty
-    list :: Value -> [Value]
-    list = \case
-      Array xs -> xs
-      _ -> []
+-----------------------------------------------------------------------------
+-- | A presence state, by key.
+presences :: Value -> Map MisoString [Value]
+presences = \case
+  Object o -> M.map list o
+  _ -> M.empty
+-----------------------------------------------------------------------------
+list :: Value -> [Value]
+list = \case
+  Array xs -> xs
+  _ -> []
 -----------------------------------------------------------------------------
 -- | Broadcast an event, with a payload, to the clients of a channel a
 -- 'channelSub' subscribed to.
@@ -318,6 +329,50 @@ sendBroadcast topic event payload =
     , "event" .= event
     , "payload" .= toJSON payload
     ]
+-----------------------------------------------------------------------------
+-- | Broadcast an event over REST (not the channel's socket): to a channel
+-- a 'channelSub' subscribed to, or to any channel, with no subscription.
+-- @channel.httpSend(event, payload, options)@
+httpSend
+  :: ToJSON payload
+  => MisoString
+  -- ^ The channel
+  -> MisoString
+  -- ^ The event
+  -> payload
+  -> HttpSendOptions
+  -> action
+  -- ^ Successful: the server took it
+  -> (SupabaseError -> action)
+  -- ^ Errorful, with the HTTP status
+  -> Effect parent props model action
+httpSend topic event payload options successful errorful = withSink $ \sink ->
+  callGlue "httpSend" (topic, hsPrivate options, event, toJSON payload, options)
+    >>= sink . either errorful (const successful)
+-----------------------------------------------------------------------------
+-- | The options of 'httpSend'.
+data HttpSendOptions
+  = HttpSendOptions
+  { hsPrivate :: Bool
+  -- ^ A private channel, when there is no 'channelSub' of it (False)
+  , hsTimeout :: Maybe Int
+  -- ^ In milliseconds
+  , hsPersist :: Maybe (Maybe Int)
+  -- ^ Store the message (on a private channel), for its time to live in
+  -- seconds (or the project's)
+  } deriving (Show, Eq)
+-----------------------------------------------------------------------------
+defaultHttpSendOptions :: HttpSendOptions
+defaultHttpSendOptions = HttpSendOptions False Nothing Nothing
+-----------------------------------------------------------------------------
+instance ToJSVal HttpSendOptions where
+  toJSVal HttpSendOptions {..} = do
+    o <- create
+    forM_ hsTimeout $ \t -> setProp "timeout" t o
+    forM_ hsPersist $ \case
+      Nothing -> setProp "persist" True o
+      Just ttl -> setProp "persist" (object [ "ttl" .= ttl ]) o
+    toJSVal o
 -----------------------------------------------------------------------------
 -- | Track this client's state in the presence of a channel a 'channelSub'
 -- subscribed to (with an 'OnPresenceSync' listener, or another presence
@@ -358,4 +413,56 @@ onChannel
 onChannel topic name argument successful errorful = withSink $ \sink ->
   callGlue "channel" (topic, name, [argument])
     >>= sink . either errorful (const successful)
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
+-- | The presence state of a channel a 'channelSub' subscribed to, now: the
+-- states of the clients, by key.  @channel.presenceState()@
+presenceState
+  :: MisoString
+  -- ^ The channel
+  -> (Map MisoString [Value] -> action)
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful (no such channel)
+  -> Effect parent props model action
+presenceState topic successful errorful = withSink $ \sink ->
+  callGlue "presenceState" [topic] >>= \case
+    Left err -> sink (errorful err)
+    Right answer -> do
+      state <- fromJSValUnchecked (answerData answer)
+      sink (successful (presences state))
+-----------------------------------------------------------------------------
+-- | The names of the client's channels.  @supabase.getChannels()@
+getChannels
+  :: ([MisoString] -> action)
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect parent props model action
+getChannels successful errorful = withSink $ \sink ->
+  callGlue "channels" () >>= \case
+    Left err -> sink (errorful err)
+    Right answer -> decodeJSVal (answerData answer) >>= sink . either errorful successful
+-----------------------------------------------------------------------------
+-- | Remove all the client's channels: a 'channelSub' hears 'ChannelClosed'.
+-- @supabase.removeAllChannels()@
+removeAllChannels
+  :: action
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect parent props model action
+removeAllChannels = callSupabase_ [ method "removeAllChannels" () ]
+-----------------------------------------------------------------------------
+-- | The token Realtime authorizes the channels with (for private
+-- channels): a JWT, or the session's ('Nothing').  supabase-js sets it as
+-- the user signs in and out.  @supabase.realtime.setAuth(token)@
+setAuth
+  :: Maybe MisoString
+  -> action
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect parent props model action
+setAuth token = callSupabase_ [ Get "realtime", maybe (method "setAuth" ()) (\t -> method "setAuth" [t]) token ]
 -----------------------------------------------------------------------------

@@ -30,6 +30,8 @@ module Supabase.Miso.Database
   , from
   , rpc
   , rpcWith
+  , schema
+  , getOpenApiSpec
     -- * Reading and writing
   , select
   , selectWith
@@ -61,13 +63,49 @@ module Supabase.Miso.Database
   , not_
   , or_
   , filter_
+  , likeAllOf
+  , likeAnyOf
+  , ilikeAllOf
+  , ilikeAnyOf
+  , isDistinct
+  , regexMatch
+  , regexIMatch
+  , rangeGt
+  , rangeGte
+  , rangeLt
+  , rangeLte
+  , rangeAdjacent
     -- * Modifiers
   , Order (..)
   , order
+  , orderWith
+  , OrderOptions (..)
+  , defaultOrderOptions
   , limit
+  , limitIn
   , range
+  , rangeIn
   , single
   , maybeSingle
+  , csv
+  , geojson
+  , explain
+  , ExplainOptions (..)
+  , ExplainFormat (..)
+  , defaultExplainOptions
+  , rollback
+  , maxAffected
+  , stripNulls
+  , retry
+  , setHeader
+  , abortSignal
+    -- * Aborting
+  , AbortSignal
+  , timeoutSignal
+  , AbortController
+  , newAbortController
+  , controllerSignal
+  , abort
     -- * Running
   , runQuery
   , runQuery_
@@ -92,7 +130,7 @@ module Supabase.Miso.Database
 import           Data.Foldable (forM_)
 -----------------------------------------------------------------------------
 import           Miso (Effect)
-import           Miso.DSL (ToJSVal (..), create, setProp)
+import           Miso.DSL (JSVal, ToJSVal (..), create, jsg, new, setProp, (!), (#))
 import qualified Miso.DSL
 import           Miso.JSON
 import           Miso.String (MisoString)
@@ -119,6 +157,26 @@ rpc fn args = Query [ method "rpc" (fn, toJSON args) ]
 -- | 'rpc', with options.
 rpcWith :: ToJSON args => RpcOptions -> MisoString -> args -> Query
 rpcWith options fn args = Query [ method "rpc" (fn, toJSON args, options) ]
+-----------------------------------------------------------------------------
+-- | The query, in another schema than @public@ (one the project's API
+-- exposes): @supabase.schema(name).from(table)@.  It can come anywhere in
+-- the chain:
+--
+-- @
+-- from "orders" & schema "shop" & select "*"
+-- @
+schema :: MisoString -> Query -> Query
+schema name (Query steps) = Query (method "schema" [name] : steps)
+-----------------------------------------------------------------------------
+-- | The API's OpenAPI description (what the user's role can see): its
+-- tables, views and functions.  @supabase.getOpenApiSpec()@
+getOpenApiSpec
+  :: (Value -> action)
+  -- ^ Successful
+  -> (SupabaseError -> action)
+  -- ^ Errorful
+  -> Effect parent props model action
+getOpenApiSpec = callSupabase [ method "getOpenApiSpec" () ]
 -----------------------------------------------------------------------------
 -- | The columns to read (@"*"@ for all, @"id, task"@, or with related
 -- tables: @"*, lists(name)"@): @.select(columns)@.  After 'insert',
@@ -199,7 +257,8 @@ contains = filterStep "contains"
 containedBy = filterStep "containedBy"
 overlaps = filterStep "overlaps"
 -----------------------------------------------------------------------------
--- | Full text search of a @tsvector@ column: @.textSearch(column, query)@.
+-- | Full text search of a @tsvector@ column, or of a text one (which
+-- PostgREST makes a @tsvector@): @.textSearch(column, query)@.
 textSearch :: MisoString -> MisoString -> Query -> Query
 textSearch = filterStep "textSearch"
 -----------------------------------------------------------------------------
@@ -222,24 +281,88 @@ or_ filters = andThen (method "or" [filters])
 filter_ :: ToJSON a => MisoString -> MisoString -> a -> Query -> Query
 filter_ column operator value = andThen (method "filter" (column, operator, toJSON value))
 -----------------------------------------------------------------------------
+-- | The column matches all of the patterns ('likeAllOf'), or one of them
+-- ('likeAnyOf'); the @ilike@ ones ignore case.
+likeAllOf, likeAnyOf, ilikeAllOf, ilikeAnyOf :: MisoString -> [MisoString] -> Query -> Query
+likeAllOf = filterStep "likeAllOf"
+likeAnyOf = filterStep "likeAnyOf"
+ilikeAllOf = filterStep "ilikeAllOf"
+ilikeAnyOf = filterStep "ilikeAnyOf"
+-----------------------------------------------------------------------------
+-- | @IS DISTINCT FROM@: as 'neq', but a row whose column is null differs
+-- from the value too (to choose the nulls, use 'is').
+isDistinct :: ToJSON a => MisoString -> a -> Query -> Query
+isDistinct = filterStep "isDistinct"
+-----------------------------------------------------------------------------
+-- | The column matches a POSIX regular expression ('regexIMatch' ignores
+-- case).
+regexMatch, regexIMatch :: MisoString -> MisoString -> Query -> Query
+regexMatch = filterStep "regexMatch"
+regexIMatch = filterStep "regexIMatch"
+-----------------------------------------------------------------------------
+-- | A range column (Postgres' syntax, such as @"[2,5)"@) is all after the
+-- range ('rangeGt'), not before it ('rangeGte'), all before it ('rangeLt'),
+-- not after it ('rangeLte'), or next to it with no gap ('rangeAdjacent').
+rangeGt, rangeGte, rangeLt, rangeLte, rangeAdjacent :: MisoString -> MisoString -> Query -> Query
+rangeGt = filterStep "rangeGt"
+rangeGte = filterStep "rangeGte"
+rangeLt = filterStep "rangeLt"
+rangeLte = filterStep "rangeLte"
+rangeAdjacent = filterStep "rangeAdjacent"
+-----------------------------------------------------------------------------
 data Order = Asc | Desc
   deriving (Show, Eq)
 -----------------------------------------------------------------------------
 -- | Order the rows by a column: @.order(column, { ascending })@.  Another
 -- 'order' orders the rows its column leaves equal.
 order :: MisoString -> Order -> Query -> Query
-order column dir = andThen (method "order" (column, options))
-  where
-    options = object [ "ascending" .= (dir == Asc) ]
+order column dir = orderWith defaultOrderOptions { ooOrder = dir } column
+-----------------------------------------------------------------------------
+-- | 'order', with options: where the nulls go, and the order of a
+-- referenced table's rows.
+orderWith :: OrderOptions -> MisoString -> Query -> Query
+orderWith options column = andThen (method "order" (column, options))
+-----------------------------------------------------------------------------
+-- | The options of 'orderWith'.
+data OrderOptions
+  = OrderOptions
+  { ooOrder :: Order
+  , ooNullsFirst :: Maybe Bool
+  -- ^ Nulls first (True) or last; Postgres' default is last for 'Asc', and
+  -- first for 'Desc'
+  , ooReferencedTable :: Maybe MisoString
+  -- ^ Order the rows of this referenced table (in the 'select'), not the
+  -- query's
+  } deriving (Show, Eq)
+-----------------------------------------------------------------------------
+defaultOrderOptions :: OrderOptions
+defaultOrderOptions = OrderOptions Asc Nothing Nothing
+-----------------------------------------------------------------------------
+instance ToJSVal OrderOptions where
+  toJSVal OrderOptions {..} = do
+    o <- create
+    setProp "ascending" (ooOrder == Asc) o
+    setJust "nullsFirst" ooNullsFirst o
+    setJust "referencedTable" ooReferencedTable o
+    toJSVal o
 -----------------------------------------------------------------------------
 -- | At most this many rows: @.limit(n)@.
 limit :: Int -> Query -> Query
 limit n = andThen (method "limit" [n])
 -----------------------------------------------------------------------------
+-- | 'limit', of a referenced table's rows (in the 'select'):
+-- @.limit(n, { referencedTable })@.
+limitIn :: MisoString -> Int -> Query -> Query
+limitIn table n = andThen (method "limit" (n, object [ "referencedTable" .= table ]))
+-----------------------------------------------------------------------------
 -- | The rows from one index to another, both included, from 0:
 -- @.range(from, to)@.
 range :: Int -> Int -> Query -> Query
 range from_ to = andThen (method "range" (from_, to))
+-----------------------------------------------------------------------------
+-- | 'range', of a referenced table's rows (in the 'select').
+rangeIn :: MisoString -> Int -> Int -> Query -> Query
+rangeIn table from_ to = andThen (method "range" (from_, to, object [ "referencedTable" .= table ]))
 -----------------------------------------------------------------------------
 -- | One row, as an object, not a list: an error (code @PGRST116@) when
 -- there is none, or more: @.single()@.
@@ -249,6 +372,106 @@ single = andThen (method "single" ())
 -- | One row or none (@null@, which decodes as 'Nothing'): @.maybeSingle()@.
 maybeSingle :: Query -> Query
 maybeSingle = andThen (method "maybeSingle" ())
+-----------------------------------------------------------------------------
+-- | The rows as CSV: the answer is a string.  @.csv()@
+csv :: Query -> Query
+csv = andThen (method "csv" ())
+-----------------------------------------------------------------------------
+-- | The rows as a GeoJSON feature collection (of a table with a PostGIS
+-- column): @.geojson()@
+geojson :: Query -> Query
+geojson = andThen (method "geojson" ())
+-----------------------------------------------------------------------------
+-- | Postgres' plan of the query, not its rows: text (a string), or JSON.
+-- The project must allow it (@pgrst.db_plan_enabled@).  @.explain(options)@
+explain :: ExplainOptions -> Query -> Query
+explain options = andThen (method "explain" [options])
+-----------------------------------------------------------------------------
+-- | The options of 'explain'.
+data ExplainOptions
+  = ExplainOptions
+  { eoAnalyze :: Bool
+  -- ^ Run the query, and give the times it took
+  , eoVerbose :: Bool
+  , eoSettings :: Bool
+  , eoBuffers :: Bool
+  , eoWal :: Bool
+  , eoFormat :: ExplainFormat
+  } deriving (Show, Eq)
+-----------------------------------------------------------------------------
+data ExplainFormat = ExplainText | ExplainJson
+  deriving (Show, Eq)
+-----------------------------------------------------------------------------
+defaultExplainOptions :: ExplainOptions
+defaultExplainOptions = ExplainOptions False False False False False ExplainText
+-----------------------------------------------------------------------------
+instance ToJSVal ExplainOptions where
+  toJSVal ExplainOptions {..} = do
+    o <- create
+    setProp "analyze" eoAnalyze o
+    setProp "verbose" eoVerbose o
+    setProp "settings" eoSettings o
+    setProp "buffers" eoBuffers o
+    setProp "wal" eoWal o
+    setProp "format" (case eoFormat of ExplainText -> "text"; ExplainJson -> "json" :: MisoString) o
+    toJSVal o
+-----------------------------------------------------------------------------
+-- | Run the query, and answer as it would, but keep none of its changes
+-- (Postgres rolls them back).  The project must allow it: PostgREST's
+-- @db-tx-end@ is @commit-allow-override@ (@alter role authenticator set
+-- pgrst.db_tx_end to 'commit-allow-override'@), else the changes stay.
+-- @.rollback()@
+rollback :: Query -> Query
+rollback = andThen (method "rollback" ())
+-----------------------------------------------------------------------------
+-- | An error (code @PGRST124@), and no change, when an 'update' or a
+-- 'delete' would change more rows than this: @.maxAffected(n)@
+maxAffected :: Int -> Query -> Query
+maxAffected n = andThen (method "maxAffected" [n])
+-----------------------------------------------------------------------------
+-- | Leave the null fields out of the rows: @.stripNulls()@
+stripNulls :: Query -> Query
+stripNulls = andThen (method "stripNulls" ())
+-----------------------------------------------------------------------------
+-- | Retry (a read, after a network error or a 503) or not; supabase-js
+-- retries reads by default.  @.retry(enabled)@
+retry :: Bool -> Query -> Query
+retry enabled = andThen (method "retry" [enabled])
+-----------------------------------------------------------------------------
+-- | An HTTP header of this query's request: @.setHeader(name, value)@
+setHeader :: MisoString -> MisoString -> Query -> Query
+setHeader name value = andThen (method "setHeader" (name, value))
+-----------------------------------------------------------------------------
+-- | Stop the query when the signal aborts it; it is then an error (an
+-- @AbortError@).  @.abortSignal(signal)@
+abortSignal :: AbortSignal -> Query -> Query
+abortSignal (AbortSignal signal) = andThen (Call "abortSignal" (pure <$> signal))
+-----------------------------------------------------------------------------
+-- | A signal that stops a query ('abortSignal'): after a time
+-- ('timeoutSignal'), or when its 'AbortController' aborts.
+newtype AbortSignal = AbortSignal (IO JSVal)
+-----------------------------------------------------------------------------
+-- | A signal that aborts this many milliseconds after the query starts:
+-- @AbortSignal.timeout(ms)@
+timeoutSignal :: Int -> AbortSignal
+timeoutSignal ms = AbortSignal $ do
+  abortSignal_ <- jsg "AbortSignal"
+  abortSignal_ # "timeout" $ [ms]
+-----------------------------------------------------------------------------
+-- | Aborts the queries given its signal ('controllerSignal').
+newtype AbortController = AbortController JSVal
+-----------------------------------------------------------------------------
+-- | @new AbortController()@
+newAbortController :: IO AbortController
+newAbortController = AbortController <$> new (jsg "AbortController") ()
+-----------------------------------------------------------------------------
+controllerSignal :: AbortController -> AbortSignal
+controllerSignal (AbortController controller) = AbortSignal (controller ! "signal")
+-----------------------------------------------------------------------------
+-- | Abort: a query with its signal stops (or, not started yet, fails at
+-- once).
+abort :: AbortController -> IO ()
+abort (AbortController controller) = () <$ (controller # "abort" $ ())
 -----------------------------------------------------------------------------
 -- | Run a query, and decode what it answers: a list of rows, a row (after
 -- 'single'), or a function's result.
