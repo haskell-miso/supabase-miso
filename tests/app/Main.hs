@@ -1,4 +1,5 @@
 -----------------------------------------------------------------------------
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE LambdaCase        #-}
 {-# LANGUAGE OverloadedStrings #-}
 -----------------------------------------------------------------------------
@@ -38,6 +39,9 @@ import           Supabase.Miso.Realtime
 import qualified Supabase.Miso.Realtime as Realtime
 import           Supabase.Miso.Storage
 -----------------------------------------------------------------------------
+#ifdef WASM
+foreign export javascript "hs_start" main :: IO ()
+#endif
 main :: IO ()
 main = startApp defaultEvents app
 -----------------------------------------------------------------------------
@@ -269,7 +273,13 @@ tests rid =
               pure Ignore
         pure (Then (onAuthStateChange heard subscribed (k . failWith)))
     )
+#ifdef WASM
+  -- (GHC's WebAssembly backend has no js-sources: the library evaluates
+  -- the glue when it is not there)
+  , ( "errors: without the glue, a call evaluates it (GHC's WebAssembly backend)", \k ->
+#else
   , ( "errors: without the glue, a call is an error", \k ->
+#endif
       withSink $ \sink -> do
         global <- DSL.Object <$> jsg "globalThis"
         glue <- jsg "supabaseMiso"
@@ -277,8 +287,13 @@ tests rid =
         result <- runSteps [ Get "auth" ]
         setProp "supabaseMiso" glue global
         sink $ k $ case result of
+#ifdef WASM
+          Left e -> failWith e
+          Right _ -> Right "the glue, evaluated again"
+#else
           Left e -> expect ("supabase-miso: " `isPrefixOf` fromMisoString (errMessage e)) (showError e)
           Right _ -> Left "an answer without the glue"
+#endif
     )
   , ( "database: insert a row, and answer it with its id", \k ->
       DB.runQuery (DB.from "todos" & DB.insert (object [ "task" .= milk ]) & DB.select "*" & DB.single)
@@ -728,7 +743,7 @@ tests rid =
       DB.runQueryCount (DB.from "todos" & DB.updateWith DB.defaultUpdateOptions { DB.uoCount = Just DB.Exact } (object [ "is_complete" .= True ]) & DB.in_ "task" [w1, w2] & DB.select "*")
         (\updated n1 -> Then $
           DB.runQueryCount (DB.from "todos" & DB.deleteWith DB.defaultDeleteOptions { DB.doCount = Just DB.Exact } & DB.in_ "task" [w1, w2, u1] & DB.select "*")
-            (\deleted n2 -> k (expect (n1 == Just 2 && n2 == Just 3 && all todoDone updated && length (deleted :: [Todo]) == 3) (ms (show (n1, n2)))))
+            (\deleted n2 -> k (expect (n1 == Just 2 && n2 == Just 3 && all todoDone (updated :: [Todo]) && length (deleted :: [Todo]) == 3) (ms (show (n1, n2)))))
             (k . failWith))
         (k . failWith)
     )

@@ -1,0 +1,30 @@
+cabal-version:      3.0
+name:               supabase-miso-tests
+version:            0.1.0
+synopsis:           supabase-miso's integration tests, built with GHC
+build-type:         Simple
+
+-- The integration tests app (app/Main.hs), for GHC's WebAssembly backend:
+-- ghc/build.sh builds it into public-ghc/, which run.mjs serves with
+-- PUBLIC_DIR=public-ghc.  With MicroHs, miso build builds it (miso.yml).
+executable supabase-miso-tests
+  if impl(mhs)
+    buildable: False
+  if arch(wasm32)
+    ghc-options:
+      -no-hs-main
+      -optl-mexec-model=reactor "-optl-Wl,--export=hs_start"
+    cpp-options:
+      -DWASM
+  main-is:
+    Main.hs
+  hs-source-dirs:
+    app
+  build-depends:
+    base < 5, containers, miso, supabase-miso
+  ghc-options:
+    -Wall
+  default-language:
+    Haskell2010
+  default-extensions:
+    GHC2024

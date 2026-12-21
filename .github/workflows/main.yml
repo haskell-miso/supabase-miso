@@ -73,12 +73,45 @@ jobs:
         working-directory: tests
         run: node run.mjs
 
+  # The same tests, of the tests app built with GHC's WebAssembly backend
+  # (tests/ghc/build.sh, in the wasm dev shell), as integration runs them
+  integration-ghc:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the tests app with GHC (WebAssembly)
+        run: nix develop .#wasm --command bash -c "wasm32-wasi-cabal update && tests/ghc/build.sh"
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.111.0
+
+      - name: Start Supabase
+        working-directory: tests
+        run: supabase start
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Run the tests
+        working-directory: tests
+        env:
+          PUBLIC_DIR: public-ghc
+        run: node run.mjs
+
   # The website, with the API docs, on GitHub Pages
   # (https://supabase.haskell-miso.org/), from master, once the
-  # library builds (GHC and MicroHs) and its tests pass
+  # library builds (GHC and MicroHs) and its tests pass (both builds)
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [build, microhs, integration]
+    needs: [build, microhs, integration, integration-ghc]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

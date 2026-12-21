@@ -1,5 +1,6 @@
 packages:
   .
+  tests
 
 allow-newer:
   all:base

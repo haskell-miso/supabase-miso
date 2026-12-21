@@ -7,6 +7,9 @@
 //   miso build          # in tests/
 //   node run.mjs        # or: bun run.mjs
 //
+// PUBLIC_DIR serves another build of the tests app: public-ghc, GHC's
+// WebAssembly backend's (ghc/build.sh).
+//
 // CHROME is the browser (google-chrome-stable, google-chrome or chromium,
 // the first that runs), SUPABASE the supabase CLI; SUPABASE_URL,
 // SUPABASE_KEY and MAILPIT_URL default to the ones `supabase status` shows
@@ -35,7 +38,7 @@ import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const publicDir = join(here, "public");
+const publicDir = join(here, process.env.PUBLIC_DIR || "public");
 const port = 55380; // the site_url of supabase/config.toml
 const timeout = Number(process.env.TEST_TIMEOUT || 180) * 1000;
 

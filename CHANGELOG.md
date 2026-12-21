@@ -6,6 +6,9 @@
   evaluates its glue (`js/supabase-miso.js`) itself the first time it is
   called, as miso does its own JavaScript: the page need not load it (a
   page that does still works).
+* CI runs the integration tests on the tests app built with GHC's
+  WebAssembly backend too (`tests/ghc/build.sh`), not only with MicroHs:
+  126 of 126 pass on both.
 
 ## 0.3.0.0 -- 2026-12-21
 

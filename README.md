@@ -84,7 +84,7 @@ MicroHs, through the miso tool, and GHC's JavaScript and WebAssembly backends. C
 <td width="33%" valign="top">
 <img src=".github/readme/icons/terminal.svg" width="30" height="30" alt=""><br>
 <b>Tested against Supabase</b><br>
-CI starts a local Supabase and runs 126 tests in headless Chrome, at least one for every function: each kind of sign-in, MFA and passkeys; queries under row level security; Storage; Realtime; and Edge Functions.
+CI starts a local Supabase and runs 126 tests in headless Chrome, at least one for every function, on the library built with MicroHs and with GHC's WebAssembly backend: each kind of sign-in, MFA and passkeys; queries under row level security; Storage; Realtime; and Edge Functions.
 </td>
 </tr>
 </table>
@@ -305,6 +305,14 @@ $ cd tests
 $ supabase start      # the schema is in tests/supabase/migrations
 $ miso build
 $ node run.mjs        # or: bun run.mjs
+```
+
+CI runs them on the tests app built with GHC's WebAssembly backend too, which
+`tests/ghc/build.sh` builds into `tests/public-ghc/` (in the `wasm` dev shell):
+
+```bash
+$ nix develop .#wasm --command tests/ghc/build.sh
+$ cd tests && PUBLIC_DIR=public-ghc node run.mjs
 ```
 
 ## Build, docs and the website
