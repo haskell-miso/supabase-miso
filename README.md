@@ -219,7 +219,7 @@ data Action
   | SignedUp AuthData
   | Failed SupabaseError
 -----------------------------------------------------------------------------
-update :: Action -> Effect parent props model Action
+update :: Action -> Effect context props model Action
 update = \case
   SignUp form ->
     signUpEmail form SignedUp Failed
