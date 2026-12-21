@@ -22,7 +22,12 @@
 // supabaseMiso.channel(topic, name, args) calls a method of a realtime
 // channel a channelSub subscribed to (send, track, untrack), and answers as
 // run does: 'ok' is { ok: true }, another status ('timed out', 'error') an
-// error.  supabaseMiso.client() is the client, or throws.
+// error.  supabaseMiso.presenceState(topic) is such a channel's presence
+// state, at once (as runNow).  supabaseMiso.httpSend(topic, private, event,
+// payload, options) broadcasts over REST, with the channel a channelSub
+// subscribed to, or one made for it and removed after.
+// supabaseMiso.channels() is the names of the client's channels.
+// supabaseMiso.client() is the client, or throws.
 //
 // A channelSub's channel: supabaseMiso.closed(topic) answers once no
 // channel of the name is left from a channelSub that stopped (a component
@@ -116,15 +121,40 @@
     };
   }
 
-  async function onChannel(topic, name, args) {
-    const channel = client()
+  function openChannel(topic) {
+    return client()
       .getChannels()
       .find((c) => c.topic === "realtime:" + topic);
+  }
+
+  function subscribed(topic) {
+    const channel = openChannel(topic);
     if (!channel)
       throw new Error(`no channel ${topic}: subscribe to it with channelSub first`);
+    return channel;
+  }
+
+  async function onChannel(topic, name, args) {
+    const channel = subscribed(topic);
     const status = await channel[name](...args);
     if (status !== "ok") throw new Error(`${name} on the channel ${topic}: ${status}`);
     return { data: null };
+  }
+
+  async function httpSend(topic, isPrivate, event, payload, options) {
+    const open = openChannel(topic);
+    const channel = open || client().channel(topic, { config: { private: isPrivate } });
+    try {
+      const answer = await channel.httpSend(event, payload, options);
+      if (!answer.success) {
+        const error = new Error(answer.error);
+        error.status = answer.status;
+        throw error;
+      }
+      return { data: null };
+    } finally {
+      if (!open) await client().removeChannel(channel).catch(() => {});
+    }
   }
 
   // the removals of channels (promises), by topic
@@ -201,6 +231,15 @@
     run: (steps) => settle(() => walk(steps)),
     runNow: (steps) => settleNow(() => walk(steps)),
     channel: (topic, name, args) => settle(() => onChannel(topic, name, args)),
+    presenceState: (topic) => settleNow(() => ({ data: subscribed(topic).presenceState() })),
+    httpSend: (topic, isPrivate, event, payload, options) =>
+      settle(() => httpSend(topic, isPrivate, event, payload, options)),
+    channels: () =>
+      settleNow(() => ({
+        data: client()
+          .getChannels()
+          .map((c) => c.topic.replace(/^realtime:/, "")),
+      })),
     closed: (topic) => settle(() => closed(topic)),
     open: (topic, params, listeners, status) => settleNow(() => open(topic, params, listeners, status)),
     remove: (channel) => settle(() => remove(channel)),

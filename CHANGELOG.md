@@ -1,5 +1,47 @@
 # Revision history for supabase-miso
 
+## Unreleased
+
+The rest of supabase-js 2.120.1 that a page may call: 139 of its 142
+methods, each function with a test against a local Supabase.
+
+* `Supabase.Miso.Auth`: ID tokens (`signInWithIdToken`,
+  `linkIdentityWithIdToken`), SSO (`signInWithSSO`), Web3 wallets
+  (`signInWithWeb3`, Solana or Ethereum), passkeys (`signInWithPasskey`,
+  `registerPasskey`, and `passkeyList`, `passkeyUpdate`, `passkeyDelete`
+  and the `passkeyStart`/`passkeyVerify` steps), MFA (`mfaEnroll`,
+  `mfaChallenge`, `mfaVerify`, `mfaChallengeAndVerify`, `mfaUnenroll`,
+  `mfaGetAuthenticatorAssuranceLevel`, `mfaListFactors`), the OAuth
+  server's consent (`oauthGetAuthorizationDetails`,
+  `oauthApproveAuthorization`, `oauthDenyAuthorization`, `oauthListGrants`,
+  `oauthRevokeGrant`), sessions (`getClaims`, `refreshSession`,
+  `setSession`, `exchangeCodeForSession`, `initialize`, `startAutoRefresh`,
+  `stopAutoRefresh`, `dispose`), identities (`getUserIdentities`,
+  `linkIdentity`, `unlinkIdentity`), and `reauthenticate`.
+  `AuthChangeEvent` has `MfaChallengeVerified`.
+* `Supabase.Miso.Database`: `schema` and `getOpenApiSpec`; the filters
+  `likeAllOf`, `likeAnyOf`, `ilikeAllOf`, `ilikeAnyOf`, `isDistinct`,
+  `regexMatch`, `regexIMatch`, `rangeGt`, `rangeGte`, `rangeLt`, `rangeLte`
+  and `rangeAdjacent`; the modifiers `orderWith` (where the nulls go, or a
+  referenced table), `limitIn`, `rangeIn`, `csv`, `geojson`, `explain`,
+  `rollback`, `maxAffected`, `stripNulls`, `retry`, `setHeader` and
+  `abortSignal` (with `timeoutSignal`, or an `AbortController`).
+* `Supabase.Miso.Realtime`: `httpSend` (to a channel a `channelSub` has, or
+  with none), `presenceState`, `getChannels` (the topics),
+  `removeAllChannels` and `setAuth`.
+* `Supabase.Miso.Storage`: `fileExists` (a missing file is `False`),
+  `fileInfo` and `listFilesV2`.
+* `Supabase.Miso.Edge`: `setAuth`, of an invoke's options (supabase-js
+  makes a new functions client each time it is asked for one).
+* Left out on purpose, as `supabase.auth.admin` is: analytics and vector
+  buckets, and purging the CDN's cache, which need the secret key.  Bucket
+  lifecycles wait for the Supabase CLI's local stack to have them.
+* The tests call every exported function.  Their local Supabase has a
+  passkey relying party (Chrome's virtual authenticator makes the
+  passkeys), TOTP MFA, Solana sign-ins, the OAuth server, and an OpenID
+  Connect issuer for ID tokens (`tests/supabase/functions/oidc`); the
+  client uses the PKCE flow, so an email's link brings back a code.
+
 ## 0.2.0.0 -- 2026-12-20
 
 ### Upgrading from 0.1.0.0

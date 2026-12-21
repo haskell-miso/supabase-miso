@@ -7,8 +7,52 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
     <script>
       const params = new URLSearchParams(location.search);
-      globalThis.supabase = supabase.createClient(params.get("url"), params.get("key"));
+      // The PKCE flow: an email's link brings back a code, for
+      // exchangeCodeForSession
+      globalThis.supabase = supabase.createClient(params.get("url"), params.get("key"), {
+        auth: { flowType: "pkce" },
+      });
       globalThis.testRun = params.get("run") || String(Date.now());
+
+      // An authenticator app's code now, for a base32 secret (the MFA tests)
+      globalThis.totp = async (secret) => {
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let bits = "";
+        for (const c of secret.replace(/=+$/, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+        const key = new Uint8Array(Math.floor(bits.length / 8));
+        for (let i = 0; i < key.length; i++) key[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+        const counter = new DataView(new ArrayBuffer(8));
+        counter.setUint32(4, Math.floor(Date.now() / 30000));
+        const hmac = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+        const h = new Uint8Array(await crypto.subtle.sign("HMAC", hmac, counter.buffer));
+        const o = h[19] & 15;
+        const n = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+        return String(n % 1000000).padStart(6, "0");
+      };
+
+      // A Solana wallet with a new key (the Web3 test): what signInWithWeb3
+      // asks of one, its public key in base58, and signMessage (Ed25519)
+      globalThis.testWallet = async () => {
+        const keys = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+        const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
+        const base58 = (bytes) => {
+          const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+          let n = 0n;
+          for (const b of bytes) n = n * 256n + BigInt(b);
+          let out = "";
+          for (; n > 0n; n /= 58n) out = alphabet[Number(n % 58n)] + out;
+          for (const b of bytes) {
+            if (b !== 0) break;
+            out = "1" + out;
+          }
+          return out;
+        };
+        return {
+          publicKey: { toBase58: () => base58(publicKey) },
+          signMessage: async (message) =>
+            new Uint8Array(await crypto.subtle.sign("Ed25519", keys.privateKey, message)),
+        };
+      };
     </script>
   </head>
   <body>

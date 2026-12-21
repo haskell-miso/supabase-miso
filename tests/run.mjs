@@ -15,8 +15,17 @@
 //
 // The page reads the emails Supabase sent (a magic link) from Mailpit,
 // which this server serves at /mailpit/: Mailpit's API allows no other
-// origin.
+// origin.  /redirect-of?url= answers where a link (an email's) redirects:
+// { status, location }, which a page's fetch cannot read.
+// /oauth-test/authorization registers an OAuth client with the
+// project (its OAuth 2.1 server), and starts an authorization of it, for the
+// page to approve or deny: { client_id, authorization_id }.
+//
+// The page is at localhost (a passkey's relying party is a domain, not an
+// address), and Chrome has a virtual authenticator, which makes and uses
+// passkeys with no one to touch it.
 import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -67,7 +76,55 @@ const types = {
   ".wasm": "application/wasm",
   ".json": "application/json",
 };
+// The redirect of /oauth/authorize is where the consent page would be,
+// with the authorization's id
+async function oauthAuthorization() {
+  const redirectUri = `http://localhost:${port}/oauth/callback`;
+  const registered = await fetch(`${url}/auth/v1/oauth/clients/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", apikey: key },
+    body: JSON.stringify({ client_name: "supabase-miso tests", redirect_uris: [redirectUri] }),
+  });
+  const client = await registered.json();
+  if (!registered.ok) throw new Error(`register: ${registered.status} ${JSON.stringify(client)}`);
+  const verifier = randomBytes(32).toString("base64url");
+  const authorize = new URL(`${url}/auth/v1/oauth/authorize`);
+  authorize.search = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    state: "tests",
+  }).toString();
+  const answer = await fetch(authorize, { redirect: "manual", headers: { apikey: key } });
+  const location = answer.headers.get("location");
+  const id = location && new URL(location, url).searchParams.get("authorization_id");
+  if (!id) throw new Error(`authorize: ${answer.status} ${location} ${await answer.text()}`);
+  return { client_id: client.client_id, authorization_id: id };
+}
+
 const server = createServer(async (req, res) => {
+  if (req.url.startsWith("/redirect-of?")) {
+    try {
+      const link = new URL(req.url, "http://localhost").searchParams.get("url");
+      const answer = await fetch(link, { redirect: "manual" });
+      const body = JSON.stringify({ status: answer.status, location: answer.headers.get("location") });
+      res.writeHead(200, { "content-type": "application/json" }).end(body);
+    } catch (e) {
+      res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: String(e) }));
+    }
+    return;
+  }
+  if (req.url === "/oauth-test/authorization") {
+    try {
+      const body = JSON.stringify(await oauthAuthorization());
+      res.writeHead(200, { "content-type": "application/json" }).end(body);
+    } catch (e) {
+      res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ error: String(e) }));
+    }
+    return;
+  }
   if (req.url.startsWith("/mailpit/")) {
     try {
       const upstream = await fetch(mailpit + req.url.slice("/mailpit".length));
@@ -174,9 +231,20 @@ function send(method, params = {}) {
 }
 
 await send("Runtime.enable");
+await send("WebAuthn.enable", { enableUI: false });
+await send("WebAuthn.addVirtualAuthenticator", {
+  options: {
+    protocol: "ctap2",
+    transport: "internal",
+    hasResidentKey: true,
+    hasUserVerification: true,
+    isUserVerified: true,
+    automaticPresenceSimulation: true,
+  },
+});
 const run = String(Date.now());
 const pageUrl =
-  `http://127.0.0.1:${port}/?` + new URLSearchParams({ url, key, run }).toString();
+  `http://localhost:${port}/?` + new URLSearchParams({ url, key, run }).toString();
 await send("Page.navigate", { url: pageUrl });
 
 const read = `JSON.stringify({

@@ -87,6 +87,7 @@ page version =
         [ hero version
         , effects
         , modules
+        , coverage
         , template
         , install version
         ]
@@ -184,8 +185,9 @@ modules :: Html
 modules =
   H.section_ [ P.class_ "modules" ]
   [ row "Sign-ins" "Supabase.Miso.Auth"
-      [ "Passwords, magic links, one-time codes, OAuth providers such as \
-        \GitHub, and anonymous sign-ins. ", H.code_ [] [ "authStateSub" ]
+      [ "Passwords, magic links, one-time codes, passkeys, OAuth providers \
+        \such as GitHub, ID tokens, SSO, Web3 wallets and anonymous sign-ins, \
+        \with MFA on top. ", H.code_ [] [ "authStateSub" ]
       , " sends the session when the app starts, and again whenever it changes."
       ]
       "SignIn ->\n\
@@ -248,6 +250,42 @@ modules =
         , H.a_ [ P.class_ "module-link", P.href_ ("docs/#" <> moduleName) ] [ text moduleName ]
         ]
       , sample Haskell code
+      ]
+-----------------------------------------------------------------------------
+-- | How much of supabase-js 2.120.1 each module wraps: the README's API
+-- coverage, in numbers.
+coverage :: Html
+coverage =
+  H.section_ [ P.class_ "coverage" ]
+  [ H.h2_ [] [ "Nearly all of supabase-js" ]
+  , H.p_ []
+    [ "139 of the 142 methods a page may call, from sign-ins to presence. \
+      \Each function has a test, which CI runs in headless Chrome against a \
+      \local Supabase."
+    ]
+  , H.ul_ []
+    [ row "Auth" 49 49
+    , row "Database" 54 54
+    , row "Realtime" 13 13
+    , row "Storage" 21 24
+    , row "Edge Functions" 2 2
+    ]
+  , H.p_ [ P.class_ "coverage-notes" ]
+    [ "Not yet: bucket lifecycles, which the Supabase CLI's local stack does \
+      \not have. Left out on purpose: ", H.code_ [] [ "supabase.auth.admin" ]
+    , ", analytics and vector buckets, and purging the CDN's cache, which \
+      \need the secret key: a page must never have it. "
+    , H.a_ [ P.href_ (repo <> "#api-coverage") ] [ "Every method, in the README" ]
+    ]
+  ]
+  where
+    row :: MisoString -> Int -> Int -> Html
+    row name done total =
+      H.li_ []
+      [ H.span_ [ P.class_ "coverage-name" ] [ text name ]
+      , H.span_ [ P.class_ "coverage-bar", textProp "aria-hidden" "true" ]
+        [ H.span_ [ textProp "style" ("width: " <> ms (done * 100 `div` total) <> "%") ] [] ]
+      , H.span_ [ P.class_ "coverage-count" ] [ text (ms done <> " of " <> ms total) ]
       ]
 -----------------------------------------------------------------------------
 -- | The CLI's template, in the order to run it.

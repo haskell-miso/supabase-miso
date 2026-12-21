@@ -17,6 +17,7 @@ module Supabase.Miso.Edge
   ( -- * Functions
     invoke
   , invokeWith
+  , setAuth
     -- * Types
   , InvokeOptions (..)
   , defaultInvokeOptions
@@ -94,4 +95,18 @@ invokeWith
   -- ^ Errorful
   -> Effect parent props model action
 invokeWith name options = callSupabase [ Get "functions", method "invoke" (name, options) ]
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
+-- | Call with this token (a JWT), not the session's: the @Authorization@
+-- header, which is what @supabase.functions.setAuth(token)@ sets.  (That
+-- would not last: @supabase.functions@ is a new client every time.)
+--
+-- @
+-- invokeWith "hello" (setAuth token defaultInvokeOptions { ivBody = Just body }) Greeted Failed
+-- @
+setAuth :: MisoString -> InvokeOptions -> InvokeOptions
+setAuth token options =
+  options { ivHeaders = ("Authorization", "Bearer " <> token) : filter (not . isAuthorization . fst) (ivHeaders options) }
+  where
+    isAuthorization name = map toLower (fromMisoString name) == "authorization"
 -----------------------------------------------------------------------------
