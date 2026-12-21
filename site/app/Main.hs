@@ -38,6 +38,11 @@ description =
   "supabase-miso calls Supabase from miso apps: sign-ins, Postgres queries, \
   \live changes, file storage and Edge Functions, written in Haskell."
 -----------------------------------------------------------------------------
+-- | The link previews' card (static/og-image.png, 1200x630), by its full URL.
+card, cardAlt :: MisoString
+card = site <> "og-image.png"
+cardAlt = "miso's lambda and Supabase's bolt, joined, over the words: Supabase for miso apps."
+-----------------------------------------------------------------------------
 page :: String -> [Html]
 page version =
   [ H.doctype_
@@ -51,6 +56,20 @@ page version =
       , H.meta_ [ textProp "property" "og:title", P.content_ "supabase-miso" ]
       , H.meta_ [ textProp "property" "og:description", P.content_ description ]
       , H.meta_ [ textProp "property" "og:url", P.content_ site ]
+      -- the card that link previews show (Telegram, Slack, Discord, X, ...)
+      , H.meta_ [ textProp "property" "og:type", P.content_ "website" ]
+      , H.meta_ [ textProp "property" "og:site_name", P.content_ "supabase-miso" ]
+      , H.meta_ [ textProp "property" "og:image", P.content_ card ]
+      , H.meta_ [ textProp "property" "og:image:type", P.content_ "image/png" ]
+      , H.meta_ [ textProp "property" "og:image:width", P.content_ "1200" ]
+      , H.meta_ [ textProp "property" "og:image:height", P.content_ "630" ]
+      , H.meta_ [ textProp "property" "og:image:alt", P.content_ cardAlt ]
+      , H.meta_ [ P.name_ "twitter:card", P.content_ "summary_large_image" ]
+      , H.meta_ [ P.name_ "twitter:site", P.content_ "@haskell_miso" ]
+      , H.meta_ [ P.name_ "twitter:title", P.content_ "supabase-miso" ]
+      , H.meta_ [ P.name_ "twitter:description", P.content_ description ]
+      , H.meta_ [ P.name_ "twitter:image", P.content_ card ]
+      , H.meta_ [ P.name_ "twitter:image:alt", P.content_ cardAlt ]
       -- haskell-miso.org's icons
       , H.link_ [ P.rel_ "icon", P.href_ "favicon.svg", P.type_ "image/svg+xml" ]
       , H.link_ [ P.rel_ "icon", P.href_ "favicon-32.png", P.type_ "image/png", textProp "sizes" "32x32" ]
