@@ -1,11 +1,26 @@
 # ⚡ :ramen: supabase-miso
 
 [![Made with Supabase](https://supabase.com/badge-made-with-supabase.svg)](https://supabase.com)
+[![CI](https://github.com/haskell-miso/supabase-miso/actions/workflows/main.yml/badge.svg)](https://github.com/haskell-miso/supabase-miso/actions/workflows/main.yml)
+[![Docs](https://img.shields.io/badge/docs-API-blue)](https://haskell-miso.github.io/supabase-miso/docs/)
 
-A [Haskell](https://haskell.org) [miso](https://haskell-miso.org) client library for [supabase](https://supabase.com). This is a [Haskell](https://haskell.org) front-end library, meant for use with the JS, or [Web Assembly](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/wasm.html) backend with GHC.
+A [Haskell](https://haskell.org) [miso](https://haskell-miso.org) client library for [Supabase](https://supabase.com): auth, the database (a query builder), Realtime, Storage and Edge Functions, from a miso app's `update`, with every error a `SupabaseError`. It runs in the browser, built with the [miso tool](https://github.com/haskell-miso/cli) ([MicroHs](https://github.com/augustss/MicroHs)), or with GHC's [JavaScript](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/javascript.html) or [WebAssembly](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/wasm.html) backend.
 
-> [!WARNING]
-> This is a work in-progress, many things are not implemented. Please consider contributing.
+- **Website**: <https://haskell-miso.github.io/supabase-miso/>
+- **API docs**: <https://haskell-miso.github.io/supabase-miso/docs/>
+- **Changes**, and upgrading from 0.1.0.0: [CHANGELOG.md](CHANGELOG.md)
+- **What it covers** of supabase-js: [API Coverage](#api-coverage). Contributions are welcome.
+
+### Quick start
+
+The miso tool's `supabase` template is a todo app on this library, with its local Supabase ([Docker](https://www.docker.com) and the [Supabase CLI](https://supabase.com/docs/guides/local-development)):
+
+```bash
+$ miso new my-app --template supabase
+$ cd my-app
+$ supabase start
+$ miso dev --port 8000   # http://localhost:8000
+```
 
 ### Usage
 
@@ -73,26 +88,77 @@ signInWithPassword credentials SignedIn $ \err ->
 
 A function this library does not have yet can be called with `callSupabase` and the steps from the client to it: `supabase.auth.getUser()` is `callSupabase [ Get "auth", method "getUser" () ]`.
 
-### Build
+### The database
 
-```bash
-$ cabal build
+`Supabase.Miso.Database` builds a query as supabase-js chains it, joined with `&`, and `runQuery` runs it, with the rows decoded (`FromJSON`):
+
+```haskell
+import qualified Supabase.Miso.Database as DB
+
+-- supabase.from('todos').select('*').eq('is_complete', false).order('inserted_at')
+DB.runQuery
+  (DB.from "todos" & DB.select "*" & DB.eq "is_complete" False & DB.order "inserted_at" DB.Asc)
+  GotTodos   -- [Todo] -> Action
+  Failed     -- SupabaseError -> Action
 ```
 
-With [MicroHs](https://github.com/augustss/MicroHs), using the [miso tool](https://github.com/haskell-miso/cli):
+### Realtime
 
-```bash
-$ miso build
+A channel is a `Sub`: `channelSub` subscribes with its listeners, reports its state, and removes the channel when the component unmounts (or `stopSub` stops it).
+
+```haskell
+import Supabase.Miso.Realtime
+
+app = (component model update view)
+  { subs =
+      [ channelSub "todos" defaultChannelOptions
+          [ OnPostgresChanges (postgresChanges "todos") TodoChanged ]  -- Change -> Action
+          ChannelChanged                                               -- ChannelStatus -> Action
+      ]
+  }
 ```
 
-A miso project can depend on it in its `miso.yml`:
+### Install
+
+A miso project depends on it in its `miso.yml`, at a release's tag:
 
 ```yaml
 dependencies:
   - miso
   - name: supabase-miso
     git: https://github.com/haskell-miso/supabase-miso
-    rev: <a commit>
+    rev: v0.2.0.0
+```
+
+With GHC, in `cabal.project`:
+
+```cabal
+source-repository-package
+  type: git
+  location: https://github.com/haskell-miso/supabase-miso
+  tag: v0.2.0.0
+```
+
+### Build
+
+```bash
+$ cabal build   # GHC
+$ miso build    # MicroHs, with the miso tool
+```
+
+### Docs
+
+The API docs, at <https://haskell-miso.github.io/supabase-miso/docs/>, are built from the source by the miso tool:
+
+```bash
+$ miso docs     # docs/: open docs/index.html
+```
+
+They are part of the website (`site/`), which CI publishes from `master` to <https://haskell-miso.github.io/supabase-miso/>. Its page is a miso view, which a program for this machine renders to HTML (no JavaScript); `site/build.sh` makes the whole site, with the docs, in `site/public/` (it needs a C compiler, as `miso run` does):
+
+```bash
+$ site/build.sh
+$ cd site && miso serve    # http://localhost:8000
 ```
 
 ### Example
@@ -181,7 +247,7 @@ $ node run.mjs        # or: bun run.mjs
 - [x] [Upload to a signed URL](https://supabase.com/docs/reference/javascript/storage-from-uploadtosignedurl)
 - [x] [Retrieve public URL](https://supabase.com/docs/reference/javascript/storage-from-getpublicurl)
 
-### Database
+#### Database
 
 - [x] [Fetch data](https://supabase.com/docs/reference/javascript/select)
 - [x] [Insert data](https://supabase.com/docs/reference/javascript/insert)

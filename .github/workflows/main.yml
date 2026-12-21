@@ -32,7 +32,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # installs miso, and builds the library (miso build)
       - uses: haskell-miso/setup-miso@v1
+
+      # the website (site/), with the API docs of what just built in docs/
+      # (miso run renders its page, miso docs the docs); deploy publishes it,
+      # from master
+      - name: Build the website
+        run: site/build.sh
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/public
 
   # The integration tests (tests/): the tests app, built with the miso tool,
   # run against a local Supabase in a headless Chrome
@@ -61,3 +72,21 @@ jobs:
       - name: Run the tests
         working-directory: tests
         run: node run.mjs
+
+  # The website, with the API docs, on GitHub Pages
+  # (https://haskell-miso.github.io/supabase-miso/), from master, once the
+  # library builds (GHC and MicroHs) and its tests pass
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build, microhs, integration]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

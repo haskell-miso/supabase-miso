@@ -1,0 +1,338 @@
+{-# LANGUAGE OverloadedStrings #-}
+-----------------------------------------------------------------------------
+-- | The supabase-miso website: one page, which this program (a native
+-- MicroHs program: miso run) renders with miso's views to public/index.html,
+-- with no JavaScript.  build.sh makes the whole site: public/, with static/
+-- and the API docs (miso docs) in public/docs/.
+-----------------------------------------------------------------------------
+module Main where
+-----------------------------------------------------------------------------
+import qualified Data.ByteString.Lazy as L
+import           Data.Char (isAlpha, isAlphaNum, isDigit, isUpper)
+import           Data.List (isPrefixOf)
+-----------------------------------------------------------------------------
+import           Miso (View, text)
+import qualified Miso.Html.Element as H
+import qualified Miso.Html.Property as P
+import           Miso.Html.Render (toHtml)
+import           Miso.Property (textProp)
+import           Miso.String (MisoString, ms)
+-----------------------------------------------------------------------------
+type Html = View () () () ()
+-----------------------------------------------------------------------------
+-- | The page, with the library's version (supabase-miso.cabal's).
+main :: IO ()
+main = do
+  cabal <- readFile "../supabase-miso.cabal"
+  case [ v | l <- lines cabal, ["version:", v] <- [words l] ] of
+    v : _ -> L.writeFile "public/index.html" (toHtml (page v))
+    [] -> ioError (userError "no version: in supabase-miso.cabal")
+-----------------------------------------------------------------------------
+repo, changelog, site :: MisoString
+repo = "https://github.com/haskell-miso/supabase-miso"
+changelog = repo <> "/blob/master/CHANGELOG.md"
+site = "https://haskell-miso.github.io/supabase-miso/"
+-----------------------------------------------------------------------------
+description :: MisoString
+description =
+  "supabase-miso calls Supabase from miso apps: sign-ins, Postgres queries, \
+  \live changes, file storage and Edge Functions, written in Haskell."
+-----------------------------------------------------------------------------
+page :: String -> [Html]
+page version =
+  [ H.doctype_
+  , H.html_ [ P.lang_ "en" ]
+    [ H.head_ []
+      [ H.meta_ [ P.charset_ "utf-8" ]
+      , H.meta_ [ P.name_ "viewport", P.content_ "width=device-width, initial-scale=1" ]
+      , H.title_ [] [ "supabase-miso: Supabase for miso apps" ]
+      , H.meta_ [ P.name_ "description", P.content_ description ]
+      , H.link_ [ P.rel_ "canonical", P.href_ site ]
+      , H.meta_ [ textProp "property" "og:title", P.content_ "supabase-miso" ]
+      , H.meta_ [ textProp "property" "og:description", P.content_ description ]
+      , H.meta_ [ textProp "property" "og:url", P.content_ site ]
+      , H.link_ [ P.rel_ "icon", P.href_ "favicon.svg", P.type_ "image/svg+xml" ]
+      , H.link_
+        [ P.rel_ "stylesheet"
+        , P.href_ "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+        ]
+      , H.link_ [ P.rel_ "stylesheet", P.href_ "style.css" ]
+      ]
+    , H.body_ []
+      [ topbar version
+      , H.main_ []
+        [ hero
+        , effects
+        , modules
+        , template
+        , install version
+        ]
+      , footer
+      ]
+    ]
+  ]
+-----------------------------------------------------------------------------
+topbar :: String -> Html
+topbar version =
+  H.header_ [ P.class_ "topbar" ]
+  [ H.a_ [ P.class_ "brand", P.href_ "./" ]
+    [ H.img_ [ P.src_ "miso-mark.svg", P.alt_ "", P.width_ "22", P.height_ "22" ]
+    , H.span_ [] [ "supabase-miso" ]
+    ]
+  , H.span_ [ P.class_ "version" ] [ text (ms ("v" ++ version)) ]
+  , H.nav_ []
+    [ H.a_ [ P.href_ "docs/" ] [ "Docs" ]
+    , H.a_ [ P.class_ "changelog", P.href_ changelog ] [ "Changelog" ]
+    , H.a_ [ P.href_ repo ] [ "GitHub" ]
+    ]
+  ]
+-----------------------------------------------------------------------------
+-- | What the library is, and supabase-js's query beside the library's, line
+-- for line.
+hero :: Html
+hero =
+  H.section_ [ P.class_ "hero" ]
+  [ H.h1_ [] [ "Supabase for miso apps." ]
+  , H.p_ [ P.class_ "lede" ]
+    [ "Sign users in, query Postgres, hear changes as they happen, store \
+      \files and call Edge Functions, from a miso app's update function. \
+      \It builds with MicroHs, or with GHC's JavaScript and WebAssembly \
+      \backends."
+    ]
+  , H.div_ [ P.class_ "actions" ]
+    [ H.a_ [ P.class_ "button primary", P.href_ "docs/" ] [ "Read the docs" ]
+    , H.a_ [ P.class_ "button", P.href_ repo ] [ "View on GitHub" ]
+    ]
+  , H.div_ [ P.class_ "pair" ]
+    [ H.figure_ []
+      [ H.figcaption_ [] [ "supabase-js" ]
+      , sample JavaScript
+          "supabase.from(\"todos\")\n\
+          \  .select(\"*\")\n\
+          \  .eq(\"is_complete\", false)\n\
+          \  .order(\"inserted_at\")"
+      ]
+    , H.figure_ [ P.class_ "ours" ]
+      [ H.figcaption_ [] [ "supabase-miso" ]
+      , sample Haskell
+          "DB.from \"todos\"\n\
+          \  & DB.select \"*\"\n\
+          \  & DB.eq \"is_complete\" False\n\
+          \  & DB.order \"inserted_at\" DB.Asc"
+      ]
+    ]
+  ]
+-----------------------------------------------------------------------------
+-- | How every call works.
+effects :: Html
+effects =
+  H.section_ [ P.class_ "effects" ]
+  [ H.h2_ [] [ "Calls are effects. Answers are actions." ]
+  , H.p_ []
+    [ "Each call runs from ", H.code_ [] [ "update" ], ", as an "
+    , H.code_ [] [ "Effect" ], ", and takes two actions: one for the answer, \
+      \decoded from JSON into your own types, and one for a "
+    , H.code_ [] [ "SupabaseError" ], ". Sessions and live changes are \
+      \subscriptions, which send actions for as long as they run."
+    ]
+  ]
+-----------------------------------------------------------------------------
+-- | A row for each module: what it does, a sample, and its docs.
+modules :: Html
+modules =
+  H.section_ [ P.class_ "modules" ]
+  [ row "Sign-ins" "Supabase.Miso.Auth"
+      [ "Passwords, magic links, one-time codes, OAuth providers such as \
+        \GitHub, and anonymous sign-ins. ", H.code_ [] [ "authStateSub" ]
+      , " sends the session when the app starts, and again whenever it changes."
+      ]
+      "SignIn ->\n\
+      \  signInWithPassword\n\
+      \    (SignInCredentials (Email email) (Password password))\n\
+      \    (const Ignore) Failed\n\
+      \WithGitHub ->\n\
+      \  signInWithOAuth \"github\" defaultOAuthOptions (const Ignore) Failed\n\
+      \Anonymously ->\n\
+      \  signInAnonymously defaultAnonymousOptions (const Ignore) Failed\n\
+      \\n\
+      \-- the session at start, and each sign-in and sign-out\n\
+      \subs = [ authStateSub AuthChanged Failed ]"
+  , row "Queries" "Supabase.Miso.Database"
+      [ "Build a query in the order supabase-js takes it: a table or a \
+        \Postgres function, what to do, then filters and modifiers. "
+      , H.code_ [] [ "runQuery" ], " sends it, and decodes the rows that row \
+        \level security lets the user see."
+      ]
+      "import qualified Supabase.Miso.Database as DB\n\
+      \\n\
+      \-- the new row, with its id\n\
+      \DB.runQuery\n\
+      \  (DB.from \"todos\" & DB.insert (object [ \"task\" .= task ])\n\
+      \    & DB.select \"*\" & DB.single)\n\
+      \  Added\n\
+      \  Failed"
+  , row "Live changes" "Supabase.Miso.Realtime"
+      [ "A Realtime channel is a subscription: Postgres inserts, updates and \
+        \deletes, broadcasts and presence come to ", H.code_ [] [ "update" ]
+      , " as actions, until the subscription stops."
+      ]
+      "todoChanges :: Sub Model Action\n\
+      \todoChanges =\n\
+      \  channelSub \"todos\" defaultChannelOptions\n\
+      \    [ OnPostgresChanges (postgresChanges \"todos\") Changed ]\n\
+      \    ChannelChanged"
+  , row "Files" "Supabase.Miso.Storage"
+      [ "Upload, download, move and list files in Storage buckets, and make \
+        \public or signed links to them."
+      ]
+      "-- a File from an <input type=\"file\">\n\
+      \uploadFile \"avatars\" \"ada.png\" file Null Uploaded Failed\n\
+      \\n\
+      \-- a link to a private file, for an hour\n\
+      \createSignedUrl \"avatars\" \"ada.png\" 3600 GotLink Failed"
+  , row "Edge Functions" "Supabase.Miso.Edge"
+      [ "Call a function with a JSON body, as the signed-in user, and decode \
+        \what it answers."
+      ]
+      "invoke \"hello\" (object [ \"name\" .= name ]) Greeted Failed"
+  ]
+  where
+    row :: MisoString -> MisoString -> [Html] -> String -> Html
+    row title moduleName about code =
+      H.article_ [ P.class_ "module" ]
+      [ H.div_ []
+        [ H.h3_ [] [ text title ]
+        , H.p_ [] about
+        , H.a_ [ P.class_ "module-link", P.href_ ("docs/#" <> moduleName) ] [ text moduleName ]
+        ]
+      , sample Haskell code
+      ]
+-----------------------------------------------------------------------------
+-- | The CLI's template, in the order to run it.
+template :: Html
+template =
+  H.section_ [ P.class_ "template" ]
+  [ H.h2_ [] [ "Start from the template" ]
+  , H.p_ []
+    [ "The miso CLI's supabase template is a todo list on a local Supabase \
+      \(which runs in Docker): sign-ins with a password, a magic link, \
+      \GitHub or no account, row level security, and changes from other tabs \
+      \as they happen. Its README says how to move it to a project on \
+      \supabase.com."
+    ]
+  , H.ol_ []
+    [ step "Make the project" "miso new my-app --template supabase"
+    , step "Start a local Supabase" "cd my-app\nsupabase start"
+    , step "Run it on port 8000" "miso dev --port 8000"
+    ]
+  ]
+  where
+    step :: MisoString -> String -> Html
+    step what command = H.li_ [] [ H.p_ [] [ text what ], sample Shell command ]
+-----------------------------------------------------------------------------
+-- | The dependency, for each compiler, and the page that makes the client.
+install :: String -> Html
+install version =
+  H.section_ [ P.class_ "install" ]
+  [ H.h2_ [] [ "Add it to a project" ]
+  , H.p_ []
+    [ "Depend on a release tag, and load supabase-js in the page before the \
+      \app: the library calls the client the page makes."
+    ]
+  , H.div_ [ P.class_ "files" ]
+    [ file "miso.yml" "MicroHs, with the miso CLI" Yaml
+        ( "dependencies:\n\
+          \  - miso\n\
+          \  - name: supabase-miso\n\
+          \    git: https://github.com/haskell-miso/supabase-miso\n\
+          \    rev: v" ++ version )
+    , file "cabal.project" "GHC" Yaml
+        ( "source-repository-package\n\
+          \  type: git\n\
+          \  location: https://github.com/haskell-miso/supabase-miso\n\
+          \  tag: v" ++ version )
+    , file "index.html" "The page, before the app" Markup
+        "<script src=\"https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2\"></script>\n\
+        \<script>\n\
+        \  globalThis.supabase = supabase.createClient(\n\
+        \    \"https://YOUR-PROJECT.supabase.co\",\n\
+        \    \"YOUR-PUBLISHABLE-KEY\"\n\
+        \  );\n\
+        \</script>"
+    ]
+  ]
+  where
+    file :: MisoString -> MisoString -> Lang -> String -> Html
+    file name what lang code =
+      H.figure_ []
+      [ H.figcaption_ [] [ H.span_ [ P.class_ "file-name" ] [ text name ], text what ]
+      , sample lang code
+      ]
+-----------------------------------------------------------------------------
+footer :: Html
+footer =
+  H.footer_ [ P.class_ "footer" ]
+  [ H.p_ [] [ "supabase-miso is BSD-3-Clause licensed. This site is made with miso, by MicroHs." ]
+  , H.nav_ []
+    [ H.a_ [ P.href_ "docs/" ] [ "Docs" ]
+    , H.a_ [ P.href_ repo ] [ "GitHub" ]
+    , H.a_ [ P.href_ changelog ] [ "Changelog" ]
+    , H.a_ [ P.href_ (repo <> "#api-coverage") ] [ "API coverage" ]
+    , H.a_ [ P.href_ "https://haskell-miso.org" ] [ "haskell-miso.org" ]
+    ]
+  ]
+-----------------------------------------------------------------------------
+-- * Code samples
+-----------------------------------------------------------------------------
+data Lang = Haskell | JavaScript | Yaml | Shell | Markup
+  deriving Eq
+-----------------------------------------------------------------------------
+-- | A code sample, highlighted.
+sample :: Lang -> String -> Html
+sample lang code =
+  H.pre_ [ P.class_ "code" ]
+  [ H.code_ [] [ if cls == "" then text (ms s) else H.span_ [ P.class_ cls ] [ text (ms s) ] | (cls, s) <- tokens lang code ] ]
+-----------------------------------------------------------------------------
+-- | A sample's tokens: (class, text), with "" for plain text.
+tokens :: Lang -> String -> [(MisoString, String)]
+tokens lang = merge . go
+  where
+    go [] = []
+    go s@(c : cs)
+      | any (`isPrefixOf` s) comments = let (a, b) = break (== '\n') s in ("tk-comment", a) : go b
+      | c == '"' = let (a, b) = quoted cs in ("tk-str", '"' : a) : go b
+      | isDigit c, lang `elem` [ Haskell, JavaScript ] = let (a, b) = span isDigit s in ("tk-num", a) : go b
+      | isAlpha c || c == '_' =
+          let (w, rest) = span ident s in
+          case rest of
+            -- a module's name, before what it qualifies (DB.from)
+            '.' : d : rest' | lang == Haskell, isUpper c, isAlpha d -> ("tk-type", w ++ ".") : go (d : rest')
+            _ -> (wordClass w rest, w) : go rest
+      | lang == Markup, c == '<' =
+          let (t, rest) = span (\x -> isAlphaNum x || x == '/') cs in ("tk-kw", c : t) : go rest
+      | lang == Haskell, c `elem` operators =
+          let (o, rest) = span (`elem` operators) s in ("tk-op", o) : go rest
+      | otherwise = ("", [c]) : go cs
+    comments = case lang of
+      Haskell -> [ "-- " ]
+      Yaml -> [ "# " ]
+      Shell -> [ "# " ]
+      _ -> []
+    ident x = isAlphaNum x || x == '_' || x == '\'' || (lang == Yaml && x == '-')
+    wordClass w rest
+      | lang == Haskell, w `elem` keywords = "tk-kw"
+      | lang == Haskell, isUpper (head w) = "tk-type"
+      | lang == JavaScript, w `elem` [ "false", "true" ] = "tk-kw"
+      | lang == Yaml, ':' : r <- rest, not ("//" `isPrefixOf` r) = "tk-kw"
+      | lang == Shell, w `elem` [ "miso", "supabase", "cd" ] = "tk-cmd"
+      | otherwise = ""
+    keywords = [ "import", "qualified", "as", "module", "where", "data", "type", "case", "of", "let", "in", "do" ]
+    operators = "&.=<>$|:-+*/\\"
+    quoted ('\\' : x : rest) = let (a, b) = quoted rest in ('\\' : x : a, b)
+    quoted ('"' : rest) = ("\"", rest)
+    quoted (x : rest) = let (a, b) = quoted rest in (x : a, b)
+    quoted [] = ([], [])
+    merge ((a, x) : (b, y) : rest) | a == b = merge ((a, x ++ y) : rest)
+    merge (t : rest) = t : merge rest
+    merge [] = []
+-----------------------------------------------------------------------------
