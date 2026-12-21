@@ -1,6 +1,6 @@
 # Revision history for supabase-miso
 
-## Unreleased
+## 0.3.0.0 -- 2026-12-21
 
 ### Upgrading from 0.2.0.0
 

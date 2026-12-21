@@ -159,7 +159,7 @@ dependencies:
   - miso
   - name: supabase-miso
     git: https://github.com/haskell-miso/supabase-miso
-    rev: v0.2.0.0
+    rev: v0.3.0.0
 ```
 
 With GHC, in `cabal.project`:
@@ -168,7 +168,7 @@ With GHC, in `cabal.project`:
 source-repository-package
   type: git
   location: https://github.com/haskell-miso/supabase-miso
-  tag: v0.2.0.0
+  tag: v0.3.0.0
 ```
 
 The library calls supabase-js through `globalThis.supabase`, a client the page
