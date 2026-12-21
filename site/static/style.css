@@ -602,6 +602,18 @@ p code {
   border-top: 1px solid var(--line);
 }
 
+/* the app the template makes, in a window and on a phone */
+.template picture {
+  display: block;
+  margin-top: 32px;
+}
+
+.template img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .template ol {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

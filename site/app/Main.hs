@@ -301,6 +301,15 @@ template =
       \as they happen. Its README says how to move it to a project on \
       \supabase.com."
     ]
+  -- the README's screenshots of it: dark follows the system, as the page does
+  , H.picture_ []
+    [ H.source_ [ P.media_ "(prefers-color-scheme: dark)", textProp "srcset" "todos-dark.png" ]
+    , H.img_
+      [ P.src_ "todos-light.png", P.width_ "1980", P.height_ "1080", textProp "loading" "lazy"
+      , P.alt_ "The template's app, a todo list kept in Supabase, in a browser window and on a phone: \
+               \signed in anonymously, live, with two of four todos checked off"
+      ]
+    ]
   , H.ol_ []
     [ step "Make the project" "miso new my-app --template supabase"
     , step "Start a local Supabase" "cd my-app\nsupabase start"
