@@ -1,4 +1,5 @@
 public/
+public-ghc/
 dist/
 .miso/
 .mhscache
