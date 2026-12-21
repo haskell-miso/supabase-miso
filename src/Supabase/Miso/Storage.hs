@@ -17,6 +17,11 @@
 -- A file to upload is a 'File' (from an @\<input type="file"\>@, say), and
 -- a download answers one.  What supabase-js answers as an object (a bucket,
 -- an uploaded file's path, a URL) is a 'Value'.
+--
+-- Left out, as each needs the secret key, which a page must never have:
+-- emptying a bucket ('deleteFiles' of its files does it with a user's
+-- key), changing a bucket's lifecycle, purging the CDN's cache, and
+-- analytics and vector buckets.
 -----------------------------------------------------------------------------
 module Supabase.Miso.Storage
   ( -- * Functions
@@ -25,7 +30,6 @@ module Supabase.Miso.Storage
   , listBuckets
   , updateBucket
   , deleteBucket
-  , emptyBucket
   , uploadFile
   , downloadFile
   , listAllFiles
@@ -137,18 +141,6 @@ deleteBucket
   -> Effect parent props model action
 deleteBucket args =
   callSupabase [ Get "storage", method "deleteBucket" [args] ]
------------------------------------------------------------------------------
--- | https://supabase.com/docs/reference/javascript/file-buckets-emptybucket
-emptyBucket
-  :: MisoString
-  -- ^ Bucket identifier
-  -> (Value -> action)
-  -- ^ Response
-  -> (SupabaseError -> action)
-  -- ^ Error case
-  -> Effect parent props model action
-emptyBucket args =
-  callSupabase [ Get "storage", method "emptyBucket" [args] ]
 -----------------------------------------------------------------------------
 -- | https://supabase.com/docs/reference/javascript/file-buckets-upload
 uploadFile

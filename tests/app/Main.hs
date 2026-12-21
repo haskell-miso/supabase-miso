@@ -971,12 +971,12 @@ tests rid =
           (k . failWith))
         (k . failWith)
     )
-  , ( "storage: emptyBucket, then deleteBucket", \k ->
+  , ( "storage: deleteBucket, once deleteFiles emptied it", \k ->
       io $ do
         file <- textFile "in a bucket" "a.txt"
         pure $ Then $
           uploadFile made "a.txt" file (object [ "contentType" .= ("text/plain" :: MisoString) ])
-            (\_ -> Then $ emptyBucket made
+            (\_ -> Then $ deleteFiles made ["a.txt"]
               (\_ -> Then $ listAllFiles made "" mempty
                 (\files -> Then $ deleteBucket made
                   (\_ -> Then $ listBuckets

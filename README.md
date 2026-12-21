@@ -133,7 +133,7 @@ DB.runQuery
 | [`Supabase.Miso.Auth`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Auth) | `supabase.auth` | Sign-ups and sign-ins (password, magic link, one-time password, OAuth, ID token, SSO, Web3, passkey, anonymous), sessions, users and their identities, MFA, and the OAuth server's consent; auth events as a `Sub` | [49 of 49](#api-coverage) |
 | [`Supabase.Miso.Database`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Database) | `supabase.from`, `supabase.rpc` | Queries, filters and modifiers, joined with `&`; rows decode with `FromJSON` | [54 of 54](#api-coverage) |
 | [`Supabase.Miso.Realtime`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Realtime) | `supabase.channel` | A channel as a `Sub`: Postgres changes, broadcast and presence; broadcasts over HTTP | [13 of 13](#api-coverage) |
-| [`Supabase.Miso.Storage`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Storage) | `supabase.storage` | Buckets, uploads, downloads, file info, and signed and public URLs | [21 of 24](#api-coverage) |
+| [`Supabase.Miso.Storage`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Storage) | `supabase.storage` | Buckets, uploads, downloads, file info, and signed and public URLs | [20 of 21](#api-coverage) |
 | [`Supabase.Miso.Edge`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Edge) | `supabase.functions` | Calls to Edge Functions | [2 of 2](#api-coverage) |
 | [`Supabase.Miso.Core`](https://supabase.haskell-miso.org/docs/#Supabase.Miso.Core) | | `SupabaseError`, and `callSupabase` for whatever the others don't wrap yet | |
 
@@ -492,7 +492,7 @@ The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are 
 </details>
 
 <details>
-<summary><b>Storage</b> &nbsp;<code>supabase.storage</code> &nbsp;21 of 24</summary>
+<summary><b>Storage</b> &nbsp;<code>supabase.storage</code> &nbsp;20 of 21</summary>
 
 **Buckets**
 
@@ -500,11 +500,8 @@ The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are 
 - [x] [`getBucket`](https://supabase.com/docs/reference/javascript/file-buckets-getbucket): `getBucket`
 - [x] [`createBucket`](https://supabase.com/docs/reference/javascript/file-buckets-createbucket): `createBucket`
 - [x] [`updateBucket`](https://supabase.com/docs/reference/javascript/file-buckets-updatebucket): `updateBucket`
-- [x] [`emptyBucket`](https://supabase.com/docs/reference/javascript/file-buckets-emptybucket): `emptyBucket`
 - [x] [`deleteBucket`](https://supabase.com/docs/reference/javascript/file-buckets-deletebucket): `deleteBucket`
 - [ ] [`getBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-getbucketlifecycle)
-- [ ] [`updateBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-updatebucketlifecycle)
-- [ ] [`deleteBucketLifecycle`](https://supabase.com/docs/reference/javascript/file-buckets-deletebucketlifecycle)
 
 **Files**
 
@@ -524,9 +521,9 @@ The socket's own methods (`connect`, `disconnect`, heartbeats and the like) are 
 - [x] [`info`](https://supabase.com/docs/reference/javascript/file-buckets-info): `fileInfo`
 - [x] [`listV2`](https://supabase.com/docs/reference/javascript/file-buckets-listv2): `listFilesV2`
 
-Bucket lifecycles are not in the Supabase CLI's local stack yet, where the tests run.
+`getBucketLifecycle` waits for the Supabase CLI's local stack, where the tests run: it has bucket lifecycles off.
 
-Analytics buckets (`supabase.storage.analytics`), vector buckets (`supabase.storage.vectors`) and the CDN's cache (`purgeCache`, `purgeBucketCache`) are left out on purpose: each needs the secret key, which a page must never have.
+Left out on purpose, as each needs the secret key, which a page must never have: emptying a bucket (`emptyBucket`, since Storage made it need the secret key in August 2026: `deleteFiles` of the bucket's files does it with a user's key), changing a bucket's lifecycle (`updateBucketLifecycle`, `deleteBucketLifecycle`), the CDN's cache (`purgeCache`, `purgeBucketCache`), analytics buckets (`supabase.storage.analytics`) and vector buckets (`supabase.storage.vectors`).
 
 </details>
 

@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-The rest of supabase-js 2.120.1 that a page may call: 139 of its 142
+### Upgrading from 0.2.0.0
+
+* `emptyBucket` is gone: Supabase Storage has needed the secret key to
+  empty a bucket since August 2026 (supabase/storage#1334), and a page must
+  never have it.  `deleteFiles` of the bucket's files (`listAllFiles`)
+  empties it with a user's key, as the bucket's policies allow.
+* `AuthChangeEvent` has `MfaChallengeVerified`: a `case` of its
+  constructors needs one more.
+
+The rest of supabase-js 2.120.1 that a page may call: 138 of the 139
 methods, each function with a test against a local Supabase.
 
 * `Supabase.Miso.Auth`: ID tokens (`signInWithIdToken`,
@@ -33,9 +42,13 @@ methods, each function with a test against a local Supabase.
   `fileInfo` and `listFilesV2`.
 * `Supabase.Miso.Edge`: `setAuth`, of an invoke's options (supabase-js
   makes a new functions client each time it is asked for one).
-* Left out on purpose, as `supabase.auth.admin` is: analytics and vector
-  buckets, and purging the CDN's cache, which need the secret key.  Bucket
-  lifecycles wait for the Supabase CLI's local stack to have them.
+* Left out on purpose, as `supabase.auth.admin` is, since each needs the
+  secret key: emptying a bucket (above), changing a bucket's lifecycle
+  (`updateBucketLifecycle`, `deleteBucketLifecycle`), analytics and vector
+  buckets, and purging the CDN's cache.  `getBucketLifecycle` waits for
+  the Supabase CLI's local stack, which has bucket lifecycles off.
+* The supabase.com links of the API docs are the reference's current ones
+  (two were 404s).
 * The tests call every exported function.  Their local Supabase has a
   passkey relying party (Chrome's virtual authenticator makes the
   passkeys), TOTP MFA, Solana sign-ins, the OAuth server, and an OpenID
