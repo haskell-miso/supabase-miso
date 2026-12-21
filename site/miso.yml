@@ -1,4 +1,4 @@
-# The website (https://haskell-miso.github.io/supabase-miso/): a program for
+# The website (https://supabase.haskell-miso.org/): a program for
 # this machine, which renders the page to public/index.html.  build.sh makes
 # the whole site, with the API docs.
 name: site

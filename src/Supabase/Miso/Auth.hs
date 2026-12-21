@@ -2,6 +2,24 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards   #-}
 -----------------------------------------------------------------------------
+-- | Auth: sign-ups and sign-ins (a password, a magic link or a one-time
+-- password, OAuth, or anonymously), the session and the user, and the
+-- changes of the auth state, as a 'Sub' ('authStateSub').
+--
+-- @
+-- -- supabase.auth.signInWithPassword({ email, password })
+-- signInWithPassword (SignInCredentials (Email email) (Password password)) SignedIn Failed
+--
+-- -- supabase.auth.onAuthStateChange((event, session) => ...)
+-- app = (component model update view)
+--   { subs = [ authStateSub AuthChanged Failed ] }  -- AuthChangeEvent -> Maybe Session -> Action
+-- @
+--
+-- supabase-js keeps the session and refreshes it, so a page that loads again
+-- is still signed in: 'authStateSub' tells it first, with 'InitialSession'.
+-- A sign-in that fails is a 'SupabaseError' whose 'errCode' says why
+-- (@invalid_credentials@, @email_not_confirmed@, ...).
+-----------------------------------------------------------------------------
 module Supabase.Miso.Auth
   ( -- * Functions
     signUpEmail

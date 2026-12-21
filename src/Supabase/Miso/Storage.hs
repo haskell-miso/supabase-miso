@@ -2,6 +2,21 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards   #-}
 -----------------------------------------------------------------------------
+-- | Storage: buckets, and the files in them: upload, download, list, copy,
+-- move and remove them, and make URLs for them, public or signed.
+--
+-- @
+-- -- supabase.storage.from('avatars').upload('me.png', file, { upsert: true })
+-- uploadFile "avatars" "me.png" file (object [ "upsert" .= True ]) Uploaded Failed
+--
+-- -- supabase.storage.from('avatars').createSignedUrl('me.png', 60)
+-- createSignedUrl "avatars" "me.png" 60 GotUrl Failed
+-- @
+--
+-- A file to upload is a 'File' (from an @\<input type="file"\>@, say), and
+-- a download answers one.  What supabase-js answers as an object (a bucket,
+-- an uploaded file's path, a URL) is a 'Value'.
+-----------------------------------------------------------------------------
 module Supabase.Miso.Storage
   ( -- * Functions
     createBucket

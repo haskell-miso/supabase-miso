@@ -31,7 +31,7 @@ main = do
 repo, changelog, site :: MisoString
 repo = "https://github.com/haskell-miso/supabase-miso"
 changelog = repo <> "/blob/master/CHANGELOG.md"
-site = "https://haskell-miso.github.io/supabase-miso/"
+site = "https://supabase.haskell-miso.org/"
 -----------------------------------------------------------------------------
 description :: MisoString
 description =
@@ -51,7 +51,11 @@ page version =
       , H.meta_ [ textProp "property" "og:title", P.content_ "supabase-miso" ]
       , H.meta_ [ textProp "property" "og:description", P.content_ description ]
       , H.meta_ [ textProp "property" "og:url", P.content_ site ]
+      -- haskell-miso.org's icons
       , H.link_ [ P.rel_ "icon", P.href_ "favicon.svg", P.type_ "image/svg+xml" ]
+      , H.link_ [ P.rel_ "icon", P.href_ "favicon-32.png", P.type_ "image/png", textProp "sizes" "32x32" ]
+      , H.link_ [ P.rel_ "icon", P.href_ "favicon.png", P.type_ "image/png", textProp "sizes" "64x64" ]
+      , H.link_ [ P.rel_ "apple-touch-icon", P.href_ "apple-touch-icon.png", textProp "sizes" "180x180" ]
       , H.link_
         [ P.rel_ "stylesheet"
         , P.href_ "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
@@ -61,7 +65,7 @@ page version =
     , H.body_ []
       [ topbar version
       , H.main_ []
-        [ hero
+        [ hero version
         , effects
         , modules
         , template
@@ -76,7 +80,7 @@ topbar :: String -> Html
 topbar version =
   H.header_ [ P.class_ "topbar" ]
   [ H.a_ [ P.class_ "brand", P.href_ "./" ]
-    [ H.img_ [ P.src_ "miso-mark.svg", P.alt_ "", P.width_ "22", P.height_ "22" ]
+    [ H.span_ [ P.class_ "mark" ] []  -- the lambda, in the text's colour
     , H.span_ [] [ "supabase-miso" ]
     ]
   , H.span_ [ P.class_ "version" ] [ text (ms ("v" ++ version)) ]
@@ -87,21 +91,40 @@ topbar version =
     ]
   ]
 -----------------------------------------------------------------------------
--- | What the library is, and supabase-js's query beside the library's, line
--- for line.
-hero :: Html
-hero =
+-- | What the library is: miso's lambda and Supabase's bolt, a call going one
+-- way and its answer coming back; and supabase-js's query beside the
+-- library's, line for line.
+hero :: String -> Html
+hero version =
   H.section_ [ P.class_ "hero" ]
-  [ H.h1_ [] [ "Supabase for miso apps." ]
+  [ H.div_ [ P.class_ "lockup" ]
+    [ H.span_ [ P.class_ "tile miso" ] [ H.img_ [ P.src_ "lambda.svg", P.alt_ "miso", P.width_ "44", P.height_ "44" ] ]
+    , H.span_ [ P.class_ "wire", textProp "aria-hidden" "true" ]
+      [ H.span_ [ P.class_ "call" ] [], H.span_ [ P.class_ "answer" ] [] ]
+    , H.span_ [ P.class_ "tile supabase" ] [ H.img_ [ P.src_ "supabase.svg", P.alt_ "Supabase", P.width_ "42", P.height_ "44" ] ]
+    ]
+  , H.a_ [ P.class_ "pill", P.href_ (repo <> "/releases/tag/v" <> ms version) ]
+    [ H.span_ [ P.class_ "pill-tag" ] [ text (ms ("v" ++ version)) ]
+    , "A query builder, Realtime and OAuth"
+    ]
+  , H.h1_ []
+    [ H.span_ [] [ "Supabase" ]
+    , H.span_ [ P.class_ "grad" ] [ "for miso apps." ]
+    ]
   , H.p_ [ P.class_ "lede" ]
     [ "Sign users in, query Postgres, hear changes as they happen, store \
-      \files and call Edge Functions, from a miso app's update function. \
-      \It builds with MicroHs, or with GHC's JavaScript and WebAssembly \
-      \backends."
+      \files and call Edge Functions, all from your app's "
+    , H.code_ [] [ "update" ], "."
     ]
   , H.div_ [ P.class_ "actions" ]
     [ H.a_ [ P.class_ "button primary", P.href_ "docs/" ] [ "Read the docs" ]
-    , H.a_ [ P.class_ "button", P.href_ repo ] [ "View on GitHub" ]
+    , H.a_ [ P.class_ "button", P.href_ repo ] [ H.span_ [ P.class_ "github" ] [], "View on GitHub" ]
+    ]
+  , H.p_ [ P.class_ "builds" ]
+    [ "Builds with"
+    , H.span_ [] [ "MicroHs" ]
+    , H.span_ [] [ "GHC JavaScript" ]
+    , H.span_ [] [ "GHC WebAssembly" ]
     ]
   , H.div_ [ P.class_ "pair" ]
     [ H.figure_ []
