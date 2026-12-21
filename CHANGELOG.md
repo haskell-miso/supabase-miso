@@ -1,5 +1,12 @@
 # Revision history for supabase-miso
 
+## Unreleased
+
+* With GHC's WebAssembly backend, which has no `js-sources`, the library
+  evaluates its glue (`js/supabase-miso.js`) itself the first time it is
+  called, as miso does its own JavaScript: the page need not load it (a
+  page that does still works).
+
 ## 0.3.0.0 -- 2026-12-21
 
 ### Upgrading from 0.2.0.0

@@ -1,4 +1,5 @@
 -----------------------------------------------------------------------------
+{-# LANGUAGE CPP               #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE LambdaCase        #-}
 -----------------------------------------------------------------------------
@@ -44,6 +45,9 @@ import Control.Exception (SomeAsyncException, SomeException, catch, displayExcep
 import Data.Maybe (isJust)
 import Miso (Effect, withSink)
 import Miso.DSL
+#ifdef WASM
+import Miso.DSL.TH.File (evalFile)
+#endif
 import Miso.JSON
 import Miso.String (MisoString, ms)
 -----------------------------------------------------------------------------
@@ -137,11 +141,26 @@ callGlue name args = trySupabase $ withGlue $ \glue ->
 -- MicroHs runtime.  (The glue answers its own errors, and never throws.)
 withGlue :: (JSVal -> IO (Either SupabaseError a)) -> IO (Either SupabaseError a)
 withGlue call = do
-  glue <- jsg "supabaseMiso"
-  missing <- (||) <$> isUndefined glue <*> isNull glue
+  glue <- loadGlue
+  missing <- isMissing glue
   if missing
     then pure (Left (supabaseError "supabase-miso: its glue (js/supabase-miso.js) is not loaded"))
     else call glue
+  where
+    isMissing glue = (||) <$> isUndefined glue <*> isNull glue
+    -- GHC's WebAssembly backend has no js-sources (MicroHs and GHC's
+    -- JavaScript backend load the glue with the app's code): the first call
+    -- evaluates it, as miso does its own JavaScript
+    loadGlue = do
+      glue <- jsg "supabaseMiso"
+#ifdef WASM
+      missing <- isMissing glue
+      if missing
+        then $(evalFile "js/supabase-miso.js") >> jsg "supabaseMiso"
+        else pure glue
+#else
+      pure glue
+#endif
 -----------------------------------------------------------------------------
 -- | The glue's answer: @{ ok: true, data, count }@ or @{ ok: false, error }@.
 readAnswer :: JSVal -> IO (Either SupabaseError Answer)

@@ -192,8 +192,9 @@ decides what it may read and write. The secret key must not be in a page. (A
 legacy `anon` key works too, until Supabase retires those keys.)
 
 The library's glue, `js/supabase-miso.js`, is a `js-sources` of the library: the
-miso tool and GHC's JavaScript backend put it in the app. With GHC's WebAssembly
-backend, load it in the page too, before the app.
+miso tool and GHC's JavaScript backend put it in the app. GHC's WebAssembly
+backend has no `js-sources`, so there the library evaluates the glue itself the
+first time it is called, as miso does its own JavaScript.
 
 ## Usage
 
