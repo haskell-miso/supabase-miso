@@ -74,7 +74,7 @@ jobs:
         run: node run.mjs
 
   # The website, with the API docs, on GitHub Pages
-  # (https://haskell-miso.github.io/supabase-miso/), from master, once the
+  # (https://supabase.haskell-miso.org/), from master, once the
   # library builds (GHC and MicroHs) and its tests pass
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'

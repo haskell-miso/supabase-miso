@@ -1,5 +1,6 @@
 /* supabase-miso's website: haskell-miso.org's paper, ink and amber, with
-   Inter and JetBrains Mono.  Dark follows the system. */
+   Inter and JetBrains Mono, and Supabase's green beside miso's amber in the
+   hero.  Dark follows the system. */
 
 :root {
   color-scheme: light dark;
@@ -16,6 +17,13 @@
   --line-strong: #d3cdc1;
   --accent: #e8890c;
   --accent-ink: #8a4a05;
+  --accent-soft: rgba(232, 137, 12, 0.12);
+  /* the headline's second line: the logo's gradient, darker on paper */
+  --grad: linear-gradient(100deg, #e07a0a, #d4561c 60%, #b8400f);
+  --supabase: #3ecf8e;
+  --glow-miso: rgba(240, 138, 36, 0.2);
+  --glow-supabase: rgba(62, 207, 142, 0.14);
+  --grid: rgba(22, 20, 15, 0.06);
 
   --code-bg: #f6f3ec;
   --code-fg: #23201a;
@@ -41,6 +49,11 @@
     --line-strong: #3b352d;
     --accent: #ffb84a;
     --accent-ink: #ffcf7d;
+    --accent-soft: rgba(255, 184, 74, 0.12);
+    --grad: linear-gradient(100deg, #ffb84a, #f08a24 55%, #e2531f);
+    --glow-miso: rgba(255, 160, 60, 0.2);
+    --glow-supabase: rgba(62, 207, 142, 0.13);
+    --grid: rgba(243, 239, 231, 0.05);
 
     --code-bg: #0a0908;
     --code-fg: #ece6da;
@@ -92,6 +105,10 @@ p code {
   border-radius: 5px;
 }
 
+main {
+  overflow-x: clip;
+}
+
 main > section {
   width: min(1080px, 100% - 48px);
   margin: 0 auto;
@@ -115,6 +132,15 @@ main > section {
   font-weight: 700;
   letter-spacing: -0.01em;
   text-decoration: none;
+}
+
+/* haskell-miso.org's lambda, in the text's colour */
+.brand .mark {
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: url(lambda.svg) center / contain no-repeat;
+  mask: url(lambda.svg) center / contain no-repeat;
 }
 
 .version {
@@ -142,24 +168,189 @@ main > section {
   color: var(--ink);
 }
 
-/* what it is, and supabase-js beside supabase-miso, line for line */
+/* what it is: miso's lambda and Supabase's bolt, a call going over and its
+   answer coming back; then supabase-js beside supabase-miso, line for line */
 .hero {
-  padding: 96px 0 88px;
+  position: relative;
+  isolation: isolate;
+  padding: 72px 0 96px;
   text-align: center;
 }
 
+/* haskell-miso.org's grid, fading out from the logos, and a glow behind
+   each: amber for miso, green for Supabase */
+.hero::before,
+.hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -64px calc(50% - 50vw) 0;
+  pointer-events: none;
+}
+
+.hero::before {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 48px 48px;
+  background-position: calc(50% - 24px) 0;
+  -webkit-mask-image: radial-gradient(ellipse 760px 460px at 50% 160px, #000 30%, transparent 75%);
+  mask-image: radial-gradient(ellipse 760px 460px at 50% 160px, #000 30%, transparent 75%);
+}
+
+.hero::after {
+  background:
+    radial-gradient(360px 240px at calc(50% - 120px) 170px, var(--glow-miso), transparent 70%),
+    radial-gradient(360px 240px at calc(50% + 120px) 170px, var(--glow-supabase), transparent 70%);
+}
+
+.lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 40px;
+}
+
+/* the logos, as app icons: dark tiles in both themes */
+.tile {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #1f1c18, #141210);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 18px 36px -16px rgba(20, 18, 16, 0.6);
+}
+
+.tile.miso {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 18px 36px -16px rgba(20, 18, 16, 0.6),
+    0 0 56px -12px rgba(240, 138, 36, 0.55);
+}
+
+.tile.supabase {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 18px 36px -16px rgba(20, 18, 16, 0.6),
+    0 0 56px -12px rgba(62, 207, 142, 0.45);
+}
+
+.tile img {
+  display: block;
+}
+
+/* the wire between them: a call goes over (amber), its answer comes back
+   (green) */
+.wire {
+  position: relative;
+  width: 136px;
+  height: 2px;
+  margin: 0 6px;
+  background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 12px);
+}
+
+.wire span {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.wire .call {
+  background: var(--accent);
+  box-shadow: 0 0 10px 1px var(--accent);
+  transform: translateX(36px);
+}
+
+.wire .answer {
+  background: var(--supabase);
+  box-shadow: 0 0 10px 1px var(--supabase);
+  transform: translateX(92px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wire .call {
+    animation: call 3.6s ease-in-out infinite;
+  }
+
+  .wire .answer {
+    animation: answer 3.6s ease-in-out infinite;
+  }
+}
+
+@keyframes call {
+  0% { transform: translateX(0); opacity: 0; }
+  6% { opacity: 1; }
+  40% { transform: translateX(128px); opacity: 1; }
+  46%, 100% { transform: translateX(128px); opacity: 0; }
+}
+
+@keyframes answer {
+  0%, 50% { transform: translateX(128px); opacity: 0; }
+  56% { opacity: 1; }
+  90% { transform: translateX(0); opacity: 1; }
+  96%, 100% { transform: translateX(0); opacity: 0; }
+}
+
+/* the release */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 16px 5px 5px;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--ink-2);
+  text-decoration: none;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+}
+
+.pill:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.pill-tag {
+  flex: none;
+  padding: 4px 10px;
+  font: 500 12px/1 var(--mono);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
 .hero h1 {
-  max-width: 11ch;
-  margin: 0 auto;
-  font-size: clamp(44px, 8vw, 88px);
+  margin: 28px auto 0;
+  font-size: clamp(48px, 8.4vw, 92px);
   line-height: 0.98;
   font-weight: 800;
   letter-spacing: -0.045em;
 }
 
+.hero h1 span {
+  display: block;
+}
+
+.hero h1 .grad {
+  padding-bottom: 0.06em;
+  color: transparent;
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
 .lede {
   max-width: 620px;
-  margin: 28px auto 0;
+  margin: 24px auto 0;
   font-size: 19px;
   color: var(--ink-2);
 }
@@ -175,13 +366,14 @@ main > section {
 .button {
   display: inline-flex;
   align-items: center;
-  height: 44px;
-  padding: 0 20px;
+  gap: 10px;
+  height: 46px;
+  padding: 0 22px;
   font-weight: 600;
   text-decoration: none;
   background: var(--bg-elev);
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .button:hover {
@@ -189,16 +381,46 @@ main > section {
 }
 
 .button.primary {
-  color: var(--bg);
-  background: var(--ink);
-  border-color: var(--ink);
+  color: #16140f;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.button.primary:hover {
+  border-color: var(--accent);
+  filter: brightness(1.06);
+}
+
+.github {
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: url(github.svg) center / contain no-repeat;
+  mask: url(github.svg) center / contain no-repeat;
+}
+
+/* the compilers, where supabase.com has its customers */
+.builds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 24px;
+  margin: 36px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.builds span {
+  font: 500 14px var(--mono);
+  color: var(--ink-2);
 }
 
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   max-width: 880px;
-  margin: 64px auto 0;
+  margin: 56px auto 0;
   text-align: left;
   background: var(--code-bg);
   border: 1px solid var(--line);
@@ -436,12 +658,48 @@ p code {
     gap: 16px;
   }
 
+  .tile {
+    width: 72px;
+    height: 72px;
+    border-radius: 20px;
+  }
+
+  .tile img {
+    transform: scale(0.82);
+  }
+
+  .wire {
+    width: 88px;
+  }
+
+  .wire .call {
+    transform: translateX(22px);
+  }
+
+  .wire .answer {
+    transform: translateX(58px);
+  }
+
+  @keyframes call {
+    0% { transform: translateX(0); opacity: 0; }
+    6% { opacity: 1; }
+    40% { transform: translateX(80px); opacity: 1; }
+    46%, 100% { transform: translateX(80px); opacity: 0; }
+  }
+
+  @keyframes answer {
+    0%, 50% { transform: translateX(80px); opacity: 0; }
+    56% { opacity: 1; }
+    90% { transform: translateX(0); opacity: 1; }
+    96%, 100% { transform: translateX(0); opacity: 0; }
+  }
+
   .version {
     display: none;
   }
 
   .hero {
-    padding: 64px 0;
+    padding: 48px 0 64px;
   }
 
   .pair {
@@ -462,5 +720,11 @@ p code {
 @media (max-width: 480px) {
   .topbar .changelog {
     display: none;
+  }
+
+  .pill {
+    gap: 8px;
+    padding-right: 12px;
+    font-size: 13px;
   }
 }
