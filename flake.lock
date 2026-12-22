@@ -42,19 +42,17 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "host": "gitlab.haskell.org",
         "lastModified": 1789039765,
         "narHash": "sha256-XzoDVK/1hsI+VUf5tPyhhzfZKfXTzm4hCrrHwCLz9AI=",
         "owner": "haskell-wasm",
         "repo": "ghc-wasm-meta",
         "rev": "358ea50b8496a69da6ce375c0c58bc049dbcb92d",
-        "type": "gitlab"
+        "type": "github"
       },
       "original": {
-        "host": "gitlab.haskell.org",
         "owner": "haskell-wasm",
         "repo": "ghc-wasm-meta",
-        "type": "gitlab"
+        "type": "github"
       }
     },
     "miso": {
@@ -64,11 +62,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1794350360,
-        "narHash": "sha256-1uLFzbIwparGneFEaREshHq95uWge92RkXzo+1M8YbI=",
+        "lastModified": 1797919058,
+        "narHash": "sha256-4AELXE2PksOKpcl/wosST/fdqfbuU+IBbDBAH6sXbzU=",
         "owner": "dmjio",
         "repo": "miso",
-        "rev": "5edff101bd1e08e8dfcb120941acdc3302d3c1a6",
+        "rev": "87b75f4efb796155ec9f7213da3ebbdd7744c7fa",
         "type": "github"
       },
       "original": {
