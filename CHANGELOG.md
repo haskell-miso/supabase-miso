@@ -9,6 +9,10 @@
 * CI runs the integration tests on the tests app built with GHC's
   WebAssembly backend too (`tests/ghc/build.sh`), not only with MicroHs:
   126 of 126 pass on both.
+* The example app: a late change of a todo (Realtime's news of an update,
+  which can come after the next update's answer) no longer undoes a later
+  one.  Its todos have a `version`, one more at each update (a trigger, in
+  `tests/supabase/migrations`), and it keeps only a later version.
 
 ## 0.3.0.0 -- 2026-12-21
 
