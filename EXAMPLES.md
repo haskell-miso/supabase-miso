@@ -177,10 +177,12 @@ app = (component model update_ view_)
 update_ (TodoChanged change) =
   case (changeEvent change, fromJSON (changeNew change)) of
     (InsertEvent, Success todo) -> modify (\m -> m { todos = todos m ++ [todo] })
-    (UpdateEvent, Success todo) -> modify (replaceTodo todo)
+    (UpdateEvent, Success todo) -> modify (newerTodo todo)
     (DeleteEvent, _) -> ...   -- changeOld has the primary key
     _ -> pure ()
 ```
+
+A change can come after a later one: this client's own changes come back too, sometimes after the next change's answer. Applied as it comes, it undoes that change. The example app's todos have a `version` that a trigger adds one to at each update, and `newerTodo` (in `app/Main.hs`) replaces a todo only with a later version.
 
 Only some changes, of some rows:
 

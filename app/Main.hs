@@ -46,14 +46,16 @@ app = (component emptyModel update_ view_)
 -- | A row of the todos table.
 data Todo
   = Todo
-  { todoId   :: Int
-  , todoTask :: MisoString
-  , todoDone :: Bool
+  { todoId      :: Int
+  , todoTask    :: MisoString
+  , todoDone    :: Bool
+  , todoVersion :: Int
+  -- ^ One more at each update (the migration's trigger)
   } deriving (Eq)
 -----------------------------------------------------------------------------
 instance FromJSON Todo where
   parseJSON = withObject "Todo" $ \o ->
-    Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete"
+    Todo <$> o .: "id" <*> o .: "task" <*> o .: "is_complete" <*> o .: "version"
 -----------------------------------------------------------------------------
 data Model
   = Model
@@ -255,7 +257,7 @@ update_ = \case
             (Updated (userId user))
             (NotUpdated todo)
   Updated uid todo ->
-    forUser uid (replaceTodo todo)
+    forUser uid (newerTodo todo)
   NotUpdated todo err -> do
     modify (replaceTodo todo)
     update_ (Failed err)
@@ -321,11 +323,18 @@ forUser uid change =
 replaceTodo :: Todo -> Model -> Model
 replaceTodo todo m = m { modelTodos = [ if todoId t == todoId todo then todo else t | t <- modelTodos m ] }
 -----------------------------------------------------------------------------
--- | The todo of its id, replaced, or added at the end (a todo added here
--- comes back as a change too).
+-- | The todo of its id, replaced by this one as the database has it, if it
+-- is a later version: an answer, or Realtime's news of a change, can come
+-- after a later change's (as this client's own changes come back), and
+-- would undo it.
+newerTodo :: Todo -> Model -> Model
+newerTodo todo m = m { modelTodos = [ if todoId t == todoId todo && todoVersion t < todoVersion todo then todo else t | t <- modelTodos m ] }
+-----------------------------------------------------------------------------
+-- | The todo of its id, replaced if this is a later version, or added at
+-- the end (a todo added here comes back as a change too).
 upsertTodo :: Todo -> Model -> Model
 upsertTodo todo m
-  | any ((== todoId todo) . todoId) (modelTodos m) = replaceTodo todo m
+  | any ((== todoId todo) . todoId) (modelTodos m) = newerTodo todo m
   | otherwise = m { modelTodos = modelTodos m ++ [todo] }
 -----------------------------------------------------------------------------
 -- | A field of a row (or of a message), if it has it.
