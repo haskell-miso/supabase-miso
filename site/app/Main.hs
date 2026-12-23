@@ -2,8 +2,9 @@
 -----------------------------------------------------------------------------
 -- | The supabase-miso website: one page, which this program (a native
 -- MicroHs program: miso run) renders with miso's views to public/index.html,
--- with no JavaScript.  build.sh makes the whole site: public/, with static/
--- and the API docs (miso docs) in public/docs/.
+-- with no JavaScript but the theme switch's (themeScript, static/theme.js).
+-- build.sh makes the whole site: public/, with static/ and the API docs
+-- (miso docs) in public/docs/.
 -----------------------------------------------------------------------------
 module Main where
 -----------------------------------------------------------------------------
@@ -49,6 +50,7 @@ page version =
   , H.html_ [ P.lang_ "en" ]
     [ H.head_ []
       [ H.meta_ [ P.charset_ "utf-8" ]
+      , H.script_ [] themeScript
       , H.meta_ [ P.name_ "viewport", P.content_ "width=device-width, initial-scale=1" ]
       , H.title_ [] [ "supabase-miso: Supabase for miso apps" ]
       , H.meta_ [ P.name_ "description", P.content_ description ]
@@ -92,6 +94,7 @@ page version =
         , install version
         ]
       , footer
+      , H.script_ [ P.src_ "theme.js" ] ""
       ]
     ]
   ]
@@ -109,7 +112,21 @@ topbar version =
     , H.a_ [ P.class_ "changelog", P.href_ changelog ] [ "Changelog" ]
     , H.a_ [ P.href_ repo ] [ "GitHub" ]
     ]
+  -- shown by style.css when themeScript has set the theme; theme.js flips it
+  , H.button_
+    [ P.class_ "theme-toggle", P.type_ "button", P.title_ "Toggle theme"
+    , textProp "aria-label" "Toggle theme"
+    ]
+    [ H.span_ [ P.class_ "icon" ] [] ]
   ]
+-----------------------------------------------------------------------------
+-- | Before the page is drawn: the theme chosen with the switch, or else the
+-- system's, as data-theme on <html> (as on haskell-miso.org).
+themeScript :: MisoString
+themeScript =
+  "(function(){var t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';\
+  \try{var s=localStorage.getItem('miso.theme');if(s==='light'||s==='dark')t=s;}catch(e){}\
+  \document.documentElement.setAttribute('data-theme',t);})();"
 -----------------------------------------------------------------------------
 -- | What the library is: miso's lambda and Supabase's bolt, a call going one
 -- way and its answer coming back; and supabase-js's query beside the
@@ -301,14 +318,14 @@ template =
       \as they happen. Its README says how to move it to a project on \
       \supabase.com."
     ]
-  -- the README's screenshots of it: dark follows the system, as the page does
-  , H.picture_ []
-    [ H.source_ [ P.media_ "(prefers-color-scheme: dark)", textProp "srcset" "todos-dark.png" ]
-    , H.img_
-      [ P.src_ "todos-light.png", P.width_ "1980", P.height_ "1080", textProp "loading" "lazy"
+  -- the README's screenshots of it: the one of the theme shown (style.css)
+  , H.div_ [ P.class_ "shots" ]
+    [ H.img_
+      [ P.class_ c, P.src_ ("todos-" <> c <> ".png"), P.width_ "1980", P.height_ "1080", textProp "loading" "lazy"
       , P.alt_ "The template's app, a todo list kept in Supabase, in a browser window and on a phone: \
                \signed in anonymously, live, with two of four todos checked off"
       ]
+    | c <- [ "light", "dark" ]
     ]
   , H.ol_ []
     [ step "Make the project" "miso new my-app --template supabase"
