@@ -37,35 +37,41 @@
   --tk-cmd: #8a4a05;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e0d0b;
-    --bg-elev: #161412;
-    --bg-sunk: #1a1815;
-    --ink: #f3efe7;
-    --ink-2: #cfc8bc;
-    --muted: #958d81;
-    --line: #29251f;
-    --line-strong: #3b352d;
-    --accent: #ffb84a;
-    --accent-ink: #ffcf7d;
-    --accent-soft: rgba(255, 184, 74, 0.12);
-    --grad: linear-gradient(100deg, #ffb84a, #f08a24 55%, #e2531f);
-    --glow-miso: rgba(255, 160, 60, 0.2);
-    --glow-supabase: rgba(62, 207, 142, 0.13);
-    --grid: rgba(243, 239, 231, 0.05);
+/* the theme: the system's, or the one chosen with the switch in the top
+   bar, kept in localStorage (miso.theme), as on haskell-miso.org; the
+   script in <head> sets data-theme before the page is drawn */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
 
-    --code-bg: #0a0908;
-    --code-fg: #ece6da;
-    --code-line: #221f1a;
-    --tk-kw: #ff9b57;
-    --tk-type: #8fd3ff;
-    --tk-str: #c8e79a;
-    --tk-comment: #8b847a;
-    --tk-num: #ffd166;
-    --tk-op: #f2b8a0;
-    --tk-cmd: #ffcf7d;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0d0b;
+  --bg-elev: #161412;
+  --bg-sunk: #1a1815;
+  --ink: #f3efe7;
+  --ink-2: #cfc8bc;
+  --muted: #958d81;
+  --line: #29251f;
+  --line-strong: #3b352d;
+  --accent: #ffb84a;
+  --accent-ink: #ffcf7d;
+  --accent-soft: rgba(255, 184, 74, 0.12);
+  --grad: linear-gradient(100deg, #ffb84a, #f08a24 55%, #e2531f);
+  --glow-miso: rgba(255, 160, 60, 0.2);
+  --glow-supabase: rgba(62, 207, 142, 0.13);
+  --grid: rgba(243, 239, 231, 0.05);
+
+  --code-bg: #0a0908;
+  --code-fg: #ece6da;
+  --code-line: #221f1a;
+  --tk-kw: #ff9b57;
+  --tk-type: #8fd3ff;
+  --tk-str: #c8e79a;
+  --tk-comment: #8b847a;
+  --tk-num: #ffd166;
+  --tk-op: #f2b8a0;
+  --tk-cmd: #ffcf7d;
 }
 
 *, *::before, *::after {
@@ -166,6 +172,44 @@ main > section {
 
 .topbar nav a:hover {
   color: var(--ink);
+}
+
+/* light or dark: a moon in the light theme, a sun in the dark one; only
+   with the script in <head>, which sets data-theme */
+.theme-toggle {
+  display: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: -8px;
+  padding: 0;
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+[data-theme] .theme-toggle {
+  display: grid;
+}
+
+.theme-toggle:hover {
+  color: var(--ink);
+  background: var(--bg-sunk);
+}
+
+.theme-toggle .icon {
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+  -webkit-mask: url(moon.svg) center / contain no-repeat;
+  mask: url(moon.svg) center / contain no-repeat;
+}
+
+[data-theme="dark"] .theme-toggle .icon {
+  -webkit-mask-image: url(sun.svg);
+  mask-image: url(sun.svg);
 }
 
 /* what it is: miso's lambda and Supabase's bolt, a call going over and its
@@ -602,9 +646,9 @@ p code {
   border-top: 1px solid var(--line);
 }
 
-/* the app the template makes, in a window and on a phone */
-.template picture {
-  display: block;
+/* the app the template makes, in a window and on a phone: the screenshot
+   of the theme shown (without the script in <head>, the light one) */
+.template .shots {
   margin-top: 32px;
 }
 
@@ -612,6 +656,15 @@ p code {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.template .dark,
+[data-theme="dark"] .template .light {
+  display: none;
+}
+
+[data-theme="dark"] .template .dark {
+  display: block;
 }
 
 .template ol {
