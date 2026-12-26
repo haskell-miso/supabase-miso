@@ -62,11 +62,11 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797919058,
-        "narHash": "sha256-4AELXE2PksOKpcl/wosST/fdqfbuU+IBbDBAH6sXbzU=",
+        "lastModified": 1798228371,
+        "narHash": "sha256-ZFf6VoT/TeuCkq9mCEw9u5Acwjoko0xvCygSHNJMHLU=",
         "owner": "dmjio",
         "repo": "miso",
-        "rev": "87b75f4efb796155ec9f7213da3ebbdd7744c7fa",
+        "rev": "f660740a43046188d6ea1f47177c00629f89072f",
         "type": "github"
       },
       "original": {
